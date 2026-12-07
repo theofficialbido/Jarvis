@@ -7,8 +7,8 @@
         android:shortcutShortLabel="@string/shortcut_talk"
         android:shortcutLongLabel="@string/shortcut_talk_long">
         <intent
-            android:action="com.bido.jarvis.LISTEN"
-            android:targetPackage="com.bido.jarvis"
-            android:targetClass="com.bido.jarvis.voice.AssistActivity" />
+            android:action="app.jarvis.LISTEN"
+            android:targetPackage="app.jarvis"
+            android:targetClass="app.jarvis.voice.AssistActivity" />
     </shortcut>
 </shortcuts>

@@ -5,36 +5,49 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-// Same scheme as BudgetSync and ToDo: the versionCode is minutes since 2026-01-01, so every build installs over the last.
-// Jarvis must be signed with the same key as those two apps, because their assistant API is a signature permission.
+// The versionCode is minutes since 2026-01-01, so every build installs over the last.
+// To use the ToDo and BudgetSync integrations, Jarvis must be signed with the same key as those apps,
+// because their assistant API is guarded by a signature permission.
 val appVersionCode = ((System.currentTimeMillis() - 1_767_225_600_000L) / 60_000L).toInt()
 val appVersionName = "0.1"
 
 android {
-    namespace = "com.bido.jarvis"
+    namespace = "app.jarvis"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.bido.jarvis"
+        applicationId = "app.jarvis"
         minSdk = 26
         targetSdk = 35
         versionCode = appVersionCode
         versionName = appVersionName
     }
 
+    // Release signing comes from environment variables or Gradle properties of the same name. If any is missing,
+    // the release build falls back to the debug signing config so anyone can still build it.
+    fun signingValue(name: String): String? =
+        (System.getenv(name) ?: (project.findProperty(name) as String?))?.takeIf { it.isNotBlank() }
+    val releaseStoreFile = signingValue("RELEASE_STORE_FILE")
+    val releaseStorePassword = signingValue("RELEASE_STORE_PASSWORD")
+    val releaseKeyAlias = signingValue("RELEASE_KEY_ALIAS")
+    val releaseKeyPassword = signingValue("RELEASE_KEY_PASSWORD")
+    val hasReleaseKey = listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword).all { it != null }
+
     signingConfigs {
-        create("release") {
-            storeFile = file(System.getProperty("user.home") + "/.android/debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
         }
     }
     buildTypes {
         release {
             isDebuggable = false
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (hasReleaseKey) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }
     lint { checkReleaseBuilds = false }

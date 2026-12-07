@@ -8,3 +8,6 @@ local.properties
 .idea/
 *.iml
 .DS_Store
+*.aab
+signing.env
+*.log

@@ -1,98 +1,122 @@
 # Jarvis
 
-A voice-first personal assistant for Android. It reads and ranks your notifications, and plans, reminds and acts for you through the phone's calendar, my ToDo and BudgetSync apps, and WhatsApp, in English or Arabic.
+A voice-first assistant for Android that ranks your notifications and gets things done through your calendar, reminders, ToDo, BudgetSync and WhatsApp, in English or Arabic. Powered by Claude.
 
-## The problem
+![Platform](https://img.shields.io/badge/platform-Android-3DDC84) ![Min Android](https://img.shields.io/badge/Android-8.0%2B-blue) ![License](https://img.shields.io/badge/license-MIT-lightgrey) ![Release](https://img.shields.io/badge/release-GitHub%20Releases-informational)
 
-My phone gets a constant stream of notifications, and the few that matter (a message waiting on an answer, a bill due today) are buried under promotions and group chatter. Acting on them means jumping between WhatsApp, the calendar, my todo list and my budget app. Jarvis sits on top of all of them: it ranks every notification by urgency and whether it needs action, and I can talk to it at any time ("remind me at six to call Mum back", "how much have I spent on food this month", "reply that I'll be late") and it does the work with the right app. Anything risky, like sending a message or logging money, waits for my OK.
+## Overview
 
-## What's inside
+Phone notifications arrive in a constant stream, and the few that matter (a message waiting on an answer, a bill due today) get buried under promotions and group chatter. Acting on them means hopping between WhatsApp, the calendar, a to-do list and a budget app.
 
+Jarvis sits on top of all of them. It ranks incoming notifications by urgency and whether they need action, and you can talk to it at any time ("remind me at six to call Mum back", "what is on my calendar tomorrow", "reply that I'll be late"). Anything risky, such as sending a message or logging money, waits for your confirmation first.
+
+## Key features
+
+**Notification inbox**
+- Ranks notifications from the apps you choose as urgent, today, later or noise, with a one-line summary and a suggested next step.
+- Flags what actually needs action and lets you snooze, complete or dismiss items.
+- Raises a heads-up for urgent items.
+
+**Talk to it, in English or Arabic**
+- Push-to-talk from the assistant gesture (when set as your default assistant), a Quick Settings tile, a home-screen widget or an app shortcut.
+- Understands English and eight Arabic dialects, replies in the language you spoke, and reads replies aloud.
+- Works from the lock screen once the phone is unlocked.
+
+**Gets things done**
+- Calendar: look up, create, change and delete events on the phone's own calendar.
+- Reminders: exact-time reminders with snooze that survive a reboot.
+- ToDo and BudgetSync (optional companion apps): add and complete tasks, check the budget, log an expense.
+- WhatsApp: reply in an existing chat from its notification, or open a new chat with your message filled in.
+- Briefings: ask "what is going on" for a summary of the inbox, today's calendar, tasks and reminders.
+
+**Safe by design**
+- Sending a message, logging money or deleting an event always needs your confirmation, enforced in code rather than left to the model.
+- Built-in memory for lasting facts and preferences, which you can view and edit.
+- Running API cost estimates in Settings.
+
+## Screenshots
+
+No screenshots are included in this repository yet.
+
+## Download and install
+
+1. Download the latest APK from the [latest release](../../releases/latest).
+2. On your phone, allow installing apps from your browser or file manager when prompted (sideloading).
+3. Open the APK and install it.
+
+Requires Android 8.0 (API 26) or newer, and your own Claude API key.
+
+## Getting started
+
+1. Create an API key at [console.anthropic.com](https://console.anthropic.com).
+2. Open Jarvis, go to Settings and paste the key under "Claude API key". Jarvis is bring-your-own-key: there is no built-in key and no Jarvis account.
+3. Optionally enter what Jarvis should call you.
+4. Work through the Setup list: microphone, calendar, contacts and notification permissions, notification access, and (optionally) set Jarvis as the default digital assistant.
+5. Choose which apps' notifications Jarvis should watch, and your language (English, or Arabic with your dialect).
+6. Optionally add the Jarvis tile to Quick Settings and the widget to your home screen.
+7. Say or type a request, for example "remind me in 20 minutes to check the oven".
+
+## Privacy and permissions
+
+Jarvis has no server and no analytics. Your Claude API key is stored encrypted on the device using the Android Keystore. Requests go directly from your phone to Anthropic's API, using your key and billed to your Anthropic account.
+
+What is sent to Anthropic: your spoken or typed requests and the conversation so far; the content of notifications from the apps you selected (title and text, for ranking); the results of tools Jarvis runs for you (for example calendar events, tasks or budget figures it looks up); a short context of today's calendar and open tasks used for ranking; and the facts saved in Jarvis's memory. Use the app selection in Settings to limit which notifications are processed. Anthropic's own terms and privacy policy apply to data you send to the API.
+
+What stays on the device: your API key, the notification inbox (kept for seven days), reminders, memory, settings and usage figures. Speech recognition and text-to-speech use the phone's own services.
+
+| Permission | Why it is needed |
+|---|---|
+| Internet | Send requests to Anthropic's API. |
+| Microphone | Speech recognition for voice requests. |
+| Notifications | Show reminders and urgent heads-ups. |
+| Notification access | Read notifications from the apps you choose, rank them, and use WhatsApp's reply action. |
+| Calendar (read and write) | Look up, create, change and delete events. |
+| Contacts (read) | Find a contact by name when starting a new WhatsApp message. |
+| Exact alarms | Fire reminders at the exact time. |
+| Run at boot | Reschedule reminders after a restart. |
+| ToDo and BudgetSync assistant access | Signature-level permissions that let Jarvis talk to those apps (see below). |
+
+## Works great with
+
+- **ToDo**: list, add and complete tasks by voice.
+- **BudgetSync**: ask for your month summary and recent entries, and log expenses after you confirm.
+
+These integrations are optional. If an app is not installed, Jarvis keeps working and simply tells you that app is not available when you ask for it; Settings shows each app as Connected or not. The companion apps expose their assistant API behind signature-level permissions, so Jarvis, ToDo and BudgetSync must be signed with the same key. Install all three from the same release for this to work.
+
+## Roadmap
+
+- Proactive morning and evening briefings.
+- Per-contact priority rules for notification ranking.
+- Support for more messaging apps for replies.
+- Optional on-device wake word.
+- Tool integrations for more of the companion apps.
+- Exportable conversation and cost history.
+
+## Build from source
+
+Prerequisites: JDK 17, the Android SDK with platform 35, and a phone or emulator running Android 8.0+.
+
+```bash
+git clone <this repository>
+cd Jarvis
+# Windows: gradlew.bat :app:assembleRelease      macOS / Linux:
+./gradlew :app:assembleRelease
 ```
-app/src/main/kotlin/com/bido/jarvis/
-├── agent/          Claude tool-use loop, system prompt, conversation state, cost tracking
-│   └── tools/      The tools Claude can call: calendar, ToDo, BudgetSync, reminders, inbox, WhatsApp, memory
-├── notify/         Notification listener, cached reply actions, Jarvis's own notifications
-├── triage/         Background job that ranks new notifications with Claude Haiku
-├── reminders/      Exact alarms, snooze, rescheduling after reboot
-├── voice/          Push-to-talk sheet, speech recognition and text-to-speech, Quick Settings tile, widget
-├── ui/             Inbox, Chat and Settings screens
-└── data/           Room database, settings (API key kept encrypted with the Android Keystore), memory
-```
 
-- **Agent:** sends the conversation to Claude with about 20 tool definitions, runs the tools Claude asks for and loops until it answers. Tools marked "confirm" (sending WhatsApp messages, logging expenses, deleting events) never run inside the loop. They become a card you confirm by tapping or saying yes.
-- **Inbox:** a `NotificationListenerService` keeps notifications from the apps you choose. A WorkManager job batches them to Claude Haiku, which returns priority (urgent, today, later, noise), whether action is needed, a one-line summary and a suggested command.
-- **App integrations:** ToDo and BudgetSync expose a small `ContentProvider.call()` API protected by a signature permission, so only apps signed with my key can use it. WhatsApp replies go through the notification's own reply action; new chats open WhatsApp with the message filled in.
-- **Voice:** push-to-talk from the assistant gesture (long-press power), a Quick Settings tile, a widget or a shortcut. Recognition can run in English or one of eight Arabic dialects, and replies are read in the matching voice. On a locked phone nothing runs until you unlock.
+Output: `app/build/outputs/apk/release/app-release.apk`. Create a git-ignored `local.properties` with `sdk.dir=<path to your Android SDK>` if Gradle cannot find it.
 
-## Built with
+Release signing uses the environment variables (or Gradle properties) `RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`. If they are not all set, the release build is signed with the debug key, so anyone can still build it. Use the same signing key for Jarvis, ToDo and BudgetSync to enable the integrations.
 
-- **Kotlin** and **Jetpack Compose** (Material 3) for the app and UI
-- **Claude API** through the official **Anthropic Java SDK**: Claude Sonnet 5.5 (or Opus 5.5) for the agent, Claude Haiku 5.5 for ranking notifications, with prompt caching and structured outputs
-- **Room** for the inbox, reminders and usage data
-- **WorkManager** for background notification ranking
-- **Android platform APIs:** NotificationListenerService, SpeechRecognizer, TextToSpeech, CalendarContract, ContactsContract, AlarmManager, Android Keystore, TileService, App Widgets
-- **JUnit** and kotlinx-coroutines-test for unit tests
-- **Gradle** (Kotlin DSL) with a version catalog
+Run the unit tests with `./gradlew :app:testDebugUnitTest`.
 
-## What I learned
+## Tech stack
 
-- Reading other apps' notifications with NotificationListenerService, and replying through a notification's own reply action, which is how WhatsApp can be automated without an API.
-- Building a tool-use agent loop on the Claude API (Java SDK from Kotlin): tool schemas, returning all tool results in one message, prompt caching, structured outputs for notification ranking.
-- Keeping risky actions safe: confirmations enforced in code, outside the model; impossible actions rejected before asking; unlock required on the lock screen.
-- App-to-app APIs between my own apps with a signature permission and ContentProvider.call(), which does NOT enforce the manifest permission by itself.
-- Android voice: SpeechRecognizer, TextToSpeech, being the default assistant via ACTION_ASSIST, Quick Settings tiles and widgets.
-- Arabic support: dialect-specific recognition, normalising Arabic spelling (alef forms, ta marbuta, diacritics), and that "ايه؟" means "what?" in Egyptian.
-- Using a cheap model for bulk work (Haiku for ranking) and a stronger one for the agent (Sonnet), and tracking what it costs.
+Kotlin, Jetpack Compose (Material 3), Room, WorkManager, the Anthropic Java SDK (Claude Sonnet 5.5 or Opus 5.5 for the assistant, Claude Haiku 5.5 for notification ranking), Android NotificationListenerService, SpeechRecognizer and TextToSpeech.
 
-## Installation and running
+## Support
 
-1. **Prerequisites**
-   - JDK 17
-   - Android SDK with platform 35 (Android Studio installs it), and `adb` from platform-tools
-   - An Android phone running Android 8.0 or newer, with USB debugging on
-   - A Claude API key from [console.anthropic.com](https://console.anthropic.com)
-   - Optional: my [ToDo](https://github.com/theofficialbido/ToDo) and [BudgetSync](https://github.com/theofficialbido/BudgetTracker) apps for the todo and budget tools. They must be signed with the same key as Jarvis (all three use the local debug keystore).
+Found a bug or have an idea? Open a GitHub issue.
 
-2. **Clone the repo**
-   ```bash
-   git clone https://github.com/theofficialbido/Jarvis.git
-   cd Jarvis
-   ```
+## License
 
-3. **Point Gradle at your Android SDK.** Create `local.properties` in the project root (it is git-ignored):
-   ```properties
-   # Windows
-   sdk.dir=C:/Users/<you>/AppData/Local/Android/Sdk
-   # macOS:  sdk.dir=/Users/<you>/Library/Android/sdk
-   # Linux:  sdk.dir=/home/<you>/Android/Sdk
-   ```
-   Gradle downloads all other dependencies on the first build.
-
-4. **Configuration.** There is no `.env` file. The Claude API key is entered in the app (Settings, Claude API key) and stored encrypted on the phone. Nothing secret is in the repo.
-
-5. **Build and install**
-   ```bash
-   # Windows
-   gradlew.bat :app:assembleRelease
-   adb install -r app\build\outputs\apk\release\app-release.apk
-
-   # macOS / Linux
-   ./gradlew :app:assembleRelease
-   adb install -r app/build/outputs/apk/release/app-release.apk
-   ```
-   The release build is signed with `~/.android/debug.keystore` so it can talk to ToDo and BudgetSync. If that file doesn't exist yet, build any debug app once (or run `./gradlew :app:assembleDebug`) to create it.
-
-6. **First run on the phone.** Open Jarvis and go to Settings:
-   - paste your Claude API key
-   - work through the Setup list: microphone, calendar, contacts and notification permissions, notification access, and (optional) Jarvis as the default digital assistant so a long-press of the power button opens it
-   - choose which apps' notifications Jarvis watches, and your language (English or Arabic and your dialect)
-   - optionally add the Jarvis tile to Quick Settings and the widget to your home screen
-
-7. **Run the tests**
-   ```bash
-   # Windows
-   gradlew.bat :app:testDebugUnitTest
-   # macOS / Linux
-   ./gradlew :app:testDebugUnitTest
-   ```
+MIT. See [LICENSE](LICENSE).

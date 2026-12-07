@@ -14,17 +14,22 @@
         android:name="android.permission.SCHEDULE_EXACT_ALARM"
         android:maxSdkVersion="32" />
 
-    <!-- The assistant API of ToDo and BudgetSync. All three apps declare it; it is signature-level, so only apps signed
-         with the same key get it. Declaring it here too means install order does not matter. -->
+    <!-- The assistant APIs of ToDo and BudgetSync are guarded by signature-level permissions. They are declared here too,
+         so install order does not matter. Only apps signed with the same key as Jarvis are granted them. -->
     <permission
-        android:name="com.bido.permission.ASSISTANT"
-        android:label="Personal assistant access"
+        android:name="app.todo.permission.ASSISTANT"
+        android:label="ToDo assistant access"
         android:protectionLevel="signature" />
-    <uses-permission android:name="com.bido.permission.ASSISTANT" />
+    <permission
+        android:name="app.budgetsync.permission.ASSISTANT"
+        android:label="BudgetSync assistant access"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="app.todo.permission.ASSISTANT" />
+    <uses-permission android:name="app.budgetsync.permission.ASSISTANT" />
 
     <queries>
-        <package android:name="com.bido.todo" />
-        <package android:name="com.bido.budgetsync" />
+        <package android:name="app.todo" />
+        <package android:name="app.budgetsync" />
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
         <intent>
@@ -65,7 +70,7 @@
             android:excludeFromRecents="true"
             android:launchMode="singleTop"
             android:showWhenLocked="true"
-            android:taskAffinity="com.bido.jarvis.assist"
+            android:taskAffinity="app.jarvis.assist"
             android:theme="@style/Theme.Jarvis.Overlay"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -77,7 +82,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <intent-filter>
-                <action android:name="com.bido.jarvis.LISTEN" />
+                <action android:name="app.jarvis.LISTEN" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
