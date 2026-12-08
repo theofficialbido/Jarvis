@@ -39,7 +39,13 @@ Jarvis sits on top of all of them. It ranks incoming notifications by urgency an
 
 ## Screenshots
 
-No screenshots are included in this repository yet.
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/welcome.png" alt="First launch" width="200"><br><sub>First launch</sub></td>
+    <td align="center"><img src="docs/screenshots/settings.png" alt="Bring your own Claude key" width="200"><br><sub>Bring your own Claude key</sub></td>
+    <td align="center"><img src="docs/screenshots/updates.png" alt="Built-in updates" width="200"><br><sub>Built-in updates</sub></td>
+  </tr>
+</table>
 
 ## Download and install
 
