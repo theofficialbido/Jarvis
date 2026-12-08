@@ -9,7 +9,9 @@ plugins {
 // To use the ToDo and BudgetSync integrations, Jarvis must be signed with the same key as those apps,
 // because their assistant API is guarded by a signature permission.
 val appVersionCode = ((System.currentTimeMillis() - 1_767_225_600_000L) / 60_000L).toInt()
-val appVersionName = "0.1"
+val appVersionName = "0.2"
+// GitHub repository the in-app updater checks for releases. Forks can override it with -PupdateRepo=owner/repo.
+val updateRepo = (project.findProperty("updateRepo") as String?)?.takeIf { it.isNotBlank() } ?: "theofficialbido/Jarvis"
 
 android {
     namespace = "app.jarvis"
@@ -21,6 +23,7 @@ android {
         targetSdk = 35
         versionCode = appVersionCode
         versionName = appVersionName
+        buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
     }
 
     // Release signing comes from environment variables or Gradle properties of the same name. If any is missing,
@@ -52,7 +55,7 @@ android {
     }
     lint { checkReleaseBuilds = false }
 
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

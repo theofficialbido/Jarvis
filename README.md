@@ -34,6 +34,9 @@ Jarvis sits on top of all of them. It ranks incoming notifications by urgency an
 - Built-in memory for lasting facts and preferences, which you can view and edit.
 - Running API cost estimates in Settings.
 
+**Automatic updates**
+- Checks GitHub Releases once a day (or on demand in Settings, Updates), shows what is new, downloads the APK, verifies it is signed with the same key as the installed app, and installs it through the system installer. Can be turned off, and a version can be skipped.
+
 ## Screenshots
 
 No screenshots are included in this repository yet.
@@ -62,6 +65,8 @@ Jarvis has no server and no analytics. Your Claude API key is stored encrypted o
 
 What is sent to Anthropic: your spoken or typed requests and the conversation so far; the content of notifications from the apps you selected (title and text, for ranking); the results of tools Jarvis runs for you (for example calendar events, tasks or budget figures it looks up); a short context of today's calendar and open tasks used for ranking; and the facts saved in Jarvis's memory. Use the app selection in Settings to limit which notifications are processed. Anthropic's own terms and privacy policy apply to data you send to the API.
 
+Update checks contact api.github.com (and GitHub's download hosts when you update). They send no personal data, only a request for the latest release of this repository.
+
 What stays on the device: your API key, the notification inbox (kept for seven days), reminders, memory, settings and usage figures. Speech recognition and text-to-speech use the phone's own services.
 
 | Permission | Why it is needed |
@@ -74,6 +79,7 @@ What stays on the device: your API key, the notification inbox (kept for seven d
 | Contacts (read) | Find a contact by name when starting a new WhatsApp message. |
 | Exact alarms | Fire reminders at the exact time. |
 | Run at boot | Reschedule reminders after a restart. |
+| Install unknown apps (REQUEST_INSTALL_PACKAGES) | Install updates you approve from GitHub Releases. Android asks you to allow it the first time. |
 | ToDo and BudgetSync assistant access | Signature-level permissions that let Jarvis talk to those apps (see below). |
 
 ## Works great with

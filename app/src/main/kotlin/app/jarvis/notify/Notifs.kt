@@ -18,6 +18,7 @@ import app.jarvis.ui.MainActivity
 object Notifs {
     const val CH_URGENT = "urgent"
     const val CH_REMINDERS = "reminders"
+    const val CH_UPDATES = "updates"
 
     fun createChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -29,6 +30,24 @@ object Notifs {
             NotificationChannel(CH_REMINDERS, "Reminders", NotificationManager.IMPORTANCE_HIGH)
                 .apply { description = "Reminders you set with Jarvis" }
         )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_UPDATES, "App updates", NotificationManager.IMPORTANCE_LOW)
+                .apply { description = "When a new version of Jarvis is available" }
+        )
+    }
+
+    fun postUpdate(ctx: Context, version: String) {
+        if (!allowed(ctx)) return
+        val n = Notification.Builder(ctx, CH_UPDATES)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Jarvis $version is available")
+            .setContentText("Tap to see what is new and update.")
+            .setContentIntent(PendingIntent.getActivity(
+                ctx, 7001, Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_SETTINGS),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .setAutoCancel(true)
+            .build()
+        ctx.getSystemService(NotificationManager::class.java).notify(7001, n)
     }
 
     private fun allowed(ctx: Context) =

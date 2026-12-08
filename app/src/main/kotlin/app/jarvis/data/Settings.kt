@@ -62,6 +62,21 @@ class Settings(ctx: Context) {
         if (pkg !in s) prefs.edit().putStringSet("seen", s + pkg).apply()
     }
 
+    /** Update checks: automatic checking (default on), when we last checked, the version the user skipped, and the latest release found. */
+    var autoUpdate: Boolean
+        get() = prefs.getBoolean("auto_update", true)
+        set(v) = prefs.edit().putBoolean("auto_update", v).apply()
+    var lastUpdateCheck: Long
+        get() = prefs.getLong("update_checked", 0L)
+        set(v) = prefs.edit().putLong("update_checked", v).apply()
+    var skippedVersion: String
+        get() = prefs.getString("update_skipped", "") ?: ""
+        set(v) = prefs.edit().putString("update_skipped", v).apply()
+    /** The latest release JSON, when it is newer than the installed version. */
+    var availableUpdate: String?
+        get() = prefs.getString("update_available", null)
+        set(v) = prefs.edit().putString("update_available", v).apply()
+
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }

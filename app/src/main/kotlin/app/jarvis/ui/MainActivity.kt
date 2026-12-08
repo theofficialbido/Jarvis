@@ -21,6 +21,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import app.jarvis.JarvisApp
@@ -34,7 +35,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as JarvisApp
-        tab = intent.getIntExtra(EXTRA_TAB, if (app.settings.apiKey.isBlank()) TAB_SETTINGS else TAB_INBOX)
+        tab = intent.getIntExtra(EXTRA_TAB, TAB_INBOX)
 
         // Ask once for everything up front; Settings shows what is still missing.
         val prefs = getSharedPreferences("ui", MODE_PRIVATE)
@@ -45,6 +46,9 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             JarvisTheme {
+                val resumed = rememberResumeTick()
+                val hasKey = remember(resumed, tab) { app.settings.apiKey.isNotBlank() }
+                UpdatePrompt(app)
                 Scaffold(
                     bottomBar = {
                         NavigationBar {
@@ -54,13 +58,16 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     floatingActionButton = {
-                        if (tab != TAB_SETTINGS) FloatingActionButton(onClick = ::openVoice) { Icon(Icons.Default.Mic, "Talk to Jarvis") }
+                        if (tab != TAB_SETTINGS && hasKey) FloatingActionButton(onClick = ::openVoice) { Icon(Icons.Default.Mic, "Talk to Jarvis") }
                     },
                 ) { pad ->
                     val m = Modifier.padding(pad)
                     when (tab) {
-                        TAB_INBOX -> InboxScreen(app, m) { ask -> app.conversation.send(ask); tab = TAB_CHAT }
-                        TAB_CHAT -> ChatScreen(app, m, onMic = ::openVoice)
+                        TAB_INBOX, TAB_CHAT -> when {
+                            !hasKey -> WelcomeScreen(m) { tab = TAB_SETTINGS }
+                            tab == TAB_INBOX -> InboxScreen(app, m) { ask -> app.conversation.send(ask); tab = TAB_CHAT }
+                            else -> ChatScreen(app, m, onMic = ::openVoice)
+                        }
                         else -> SettingsScreen(app, m, requestPermissions = { askPermissions.launch(RUNTIME_PERMISSIONS) })
                     }
                 }

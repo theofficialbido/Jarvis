@@ -188,6 +188,10 @@ fun SettingsScreen(app: JarvisApp, modifier: Modifier, requestPermissions: () ->
             placeholder = { Text("One fact per line, e.g. \"Sam is my brother Samir\"") })
         OutlinedButton({ app.memory.write(mem) }, Modifier.padding(top = 6.dp)) { Text("Save") }
 
+        // ---- updates
+        Section("Updates")
+        UpdatesSection(app)
+
         // ---- usage
         Section("API usage")
         val today = LocalDate.now()

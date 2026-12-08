@@ -19,6 +19,9 @@ class JarvisApp : Application() {
         super.onCreate()
         instance = this
         Notifs.createChannels(this)
+        app.jarvis.update.Updater.restore(this)
+        // Daily update check; KEEP means this does not reset the schedule on every start.
+        app.jarvis.update.UpdateWorker.schedule(this, settings.autoUpdate)
     }
 
     companion object {
