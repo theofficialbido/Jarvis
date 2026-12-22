@@ -4,6 +4,7 @@ import app.jarvis.JarvisApp
 import app.jarvis.agent.JarvisTool
 import app.jarvis.agent.ToolError
 import app.jarvis.data.Reminder
+import app.jarvis.notify.Notifs
 import app.jarvis.reminders.ReminderScheduler
 import org.json.JSONArray
 import org.json.JSONObject
@@ -31,7 +32,10 @@ class ReminderSet(private val app: JarvisApp) : JarvisTool(
         val id = app.db.reminders().insert(r)
         val exact = ReminderScheduler.schedule(app, r.copy(id = id))
         return JSONObject().put("id", id).put("at", PhoneCalendar.localString(at))
-            .apply { if (!exact) put("note", "Exact alarms are off for Jarvis, so it may fire a few minutes late.") }
+            .apply {
+                if (!Notifs.allowed(app)) put("note", "Saved, but notifications are off for Jarvis, so it will not pop up until the user allows them in the phone's settings. Tell the user.")
+                else if (!exact) put("note", "Exact alarms are off for Jarvis, so it may fire a few minutes late.")
+            }
             .toString()
     }
 }
