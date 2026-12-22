@@ -91,8 +91,9 @@ class Conversation(private val app: JarvisApp) {
                 sent.joinToString("\n", prefix = "(Since your last message: ", postfix = ")\n\n") + text
             try {
                 val turn = agent.runTurn(history, userText) { _status.value = it }
+                val kept = turn.history !== history // a refused message is dropped, with the notes it carried
                 history = turn.history
-                notes.subList(0, sent.size).clear() // a card confirmed meanwhile is told next time
+                if (kept) notes.subList(0, sent.size).clear() // a card confirmed meanwhile is told next time
                 _pending.update { it + turn.pending }
                 latestCards = turn.pending.map { it.id }.toSet()
                 reply(turn.error?.let { "I started on that, then hit a problem. ${errorText(it)}" } ?: turn.text)
