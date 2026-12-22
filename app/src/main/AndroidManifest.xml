@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -17,7 +18,8 @@
         android:maxSdkVersion="32" />
 
     <!-- The assistant APIs of ToDo and BudgetSync are guarded by signature-level permissions. They are declared here too,
-         so install order does not matter. Only apps signed with the same key as Jarvis are granted them. -->
+         so install order does not matter. Only apps signed with the same key as Jarvis are granted them.
+         The names belong to those apps, so the shared last part ("ASSISTANT") that lint warns about has to stay. -->
     <permission
         android:name="app.todo.permission.ASSISTANT"
         android:label="ToDo assistant access"
@@ -25,7 +27,8 @@
     <permission
         android:name="app.budgetsync.permission.ASSISTANT"
         android:label="BudgetSync assistant access"
-        android:protectionLevel="signature" />
+        android:protectionLevel="signature"
+        tools:ignore="UniquePermission" />
     <uses-permission android:name="app.todo.permission.ASSISTANT" />
     <uses-permission android:name="app.budgetsync.permission.ASSISTANT" />
 
