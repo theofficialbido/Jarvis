@@ -2,6 +2,7 @@ package app.jarvis.ui
 
 import android.content.Intent
 import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,6 +51,8 @@ fun InboxScreen(app: JarvisApp, modifier: Modifier, onAsk: (String) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val items by app.db.inbox().openFlow().collectAsState(initial = emptyList())
+    val ranking by TriageWorker.busy.collectAsState()
+    val rankProblem by TriageWorker.problem.collectAsState()
     val tick = rememberResumeTick()
     val hasAccess = remember(tick) { NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName) }
     var showNoise by remember { mutableStateOf(false) }
@@ -60,8 +63,12 @@ fun InboxScreen(app: JarvisApp, modifier: Modifier, onAsk: (String) -> Unit) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Inbox", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
-                TextButton({ TriageWorker.enqueue(app, immediate = true) }) { Icon(Icons.Default.Refresh, null); Text(" Rank") }
+                TextButton({
+                    if (items.any { it.priority == null }) TriageWorker.rankNow(app)
+                    else Toast.makeText(ctx, "Everything is already ranked", Toast.LENGTH_SHORT).show()
+                }, enabled = !ranking) { Icon(Icons.Default.Refresh, null); Text(if (ranking) " Ranking…" else " Rank") }
             }
+            rankProblem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             Button({ onAsk("Brief me: what needs my attention right now?") }, Modifier.padding(vertical = 8.dp)) {
                 Icon(Icons.AutoMirrored.Filled.PlaylistAddCheck, null); Text("  Brief me")
             }

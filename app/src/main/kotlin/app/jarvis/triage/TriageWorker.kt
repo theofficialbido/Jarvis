@@ -8,6 +8,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.anthropic.core.JsonValue
 import com.anthropic.errors.AnthropicIoException
 import com.anthropic.errors.AnthropicServiceException
@@ -17,12 +18,16 @@ import com.anthropic.models.messages.OutputConfig
 import com.anthropic.models.messages.StopReason
 import app.jarvis.JarvisApp
 import app.jarvis.agent.Claude
+import app.jarvis.agent.Conversation
 import app.jarvis.agent.Usage
 import app.jarvis.agent.tools.AppApi
 import app.jarvis.agent.tools.PhoneCalendar
 import app.jarvis.data.InboxItem
 import app.jarvis.data.Settings
 import app.jarvis.notify.Notifs
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -38,22 +43,32 @@ class TriageWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         dao.purge(System.currentTimeMillis() - 7 * 24 * 3_600_000L)
         if (app.settings.apiKey.isBlank()) return Result.success()
 
+        val asked = inputData.getBoolean(KEY_ASKED, false)
+        _busy.value = true
         try {
             val context = dayContext(app)
-            repeat(4) {
+            var skipped = false
+            for (i in 1..4) {
                 val batch = dao.unscored(25)
-                if (batch.isEmpty()) return Result.success()
-                rank(app, batch, context)
+                if (batch.isEmpty()) break
+                if (!rank(app, batch, context)) skipped = true
             }
+            _problem.value = if (skipped) "Some notifications couldn't be ranked, so they are under Later." else null
             Result.success()
-        } catch (e: AnthropicIoException) {
-            Result.retry()
-        } catch (e: AnthropicServiceException) {
-            if (e.statusCode() == 429 || e.statusCode() >= 500) Result.retry() else Result.failure()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val passing = e is AnthropicIoException || (e is AnthropicServiceException && (e.statusCode() == 429 || e.statusCode() >= 500))
+            // A passing problem is retried quietly, unless the user is waiting for the answer.
+            if (asked || !passing) _problem.value = Conversation.errorText(e)
+            if (passing && !asked) Result.retry() else Result.failure()
+        } finally {
+            _busy.value = false
         }
     }
 
-    private suspend fun rank(app: JarvisApp, batch: List<InboxItem>, context: String) {
+    /** Returns false when Claude's answer could not be used. */
+    private suspend fun rank(app: JarvisApp, batch: List<InboxItem>, context: String): Boolean {
         val params = MessageCreateParams.builder()
             .model(Settings.MODEL_HAIKU)
             .maxTokens(8000L)
@@ -95,6 +110,7 @@ class TriageWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             dao.setAlerted(item.id)
             Notifs.postUrgent(app, updated)
         }
+        return results.isNotEmpty()
     }
 
     /** What the ranking should know about the user's day. Each part is optional. */
@@ -122,6 +138,19 @@ class TriageWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
 
     companion object {
         private val lock = Mutex()
+        private const val KEY_ASKED = "asked"
+
+        /** For the inbox screen: whether a ranking is running, and why the last one failed (null when it worked). */
+        private val _busy = MutableStateFlow(false)
+        val busy = _busy.asStateFlow()
+        private val _problem = MutableStateFlow<String?>(null)
+        val problem = _problem.asStateFlow()
+
+        /** The Rank button: runs now, even while a background ranking is waiting to retry, and reports any failure. */
+        fun rankNow(ctx: Context) = WorkManager.getInstance(ctx).enqueueUniqueWork(
+            "triage-asked", ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<TriageWorker>().setInputData(workDataOf(KEY_ASKED to true)).build(),
+        )
 
         /** Messages with a reply box are ranked straight away; everything else waits a couple of minutes to batch up. */
         fun enqueue(ctx: Context, immediate: Boolean) {

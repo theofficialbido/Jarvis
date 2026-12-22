@@ -150,20 +150,21 @@ class Conversation(private val app: JarvisApp) {
         _replies.tryEmit(text)
     }
 
-    private fun errorText(e: Exception): String = when (e) {
-        is ToolError -> e.message ?: "Something went wrong."
-        is UnauthorizedException -> "Claude rejected the API key. Check it in Settings."
-        is RateLimitException -> "Claude is rate limiting me. Try again in a moment."
-        is AnthropicIoException -> "I can't reach Claude. Check your internet connection."
-        is AnthropicServiceException -> "Claude returned an error (${e.statusCode()}). Try again shortly."
-        else -> "Something went wrong: ${e.message ?: e.javaClass.simpleName}"
-    }
-
     companion object {
         const val IDLE_RESET_MS = 10 * 60 * 1000L
 
         /** The cards a bare "yes" approves: those of the latest turn, or null when they waited too long to still be meant. */
         internal fun cardsForYes(pending: List<PendingAction>, latest: Set<String>, idleMs: Long): List<PendingAction>? =
             if (idleMs > IDLE_RESET_MS) null else pending.filter { it.id in latest }
+
+        /** What went wrong with a request to Claude, in words for the user. */
+        internal fun errorText(e: Exception): String = when (e) {
+            is ToolError -> e.message ?: "Something went wrong."
+            is UnauthorizedException -> "Claude rejected the API key. Check it in Settings."
+            is RateLimitException -> "Claude is rate limiting me. Try again in a moment."
+            is AnthropicIoException -> "I can't reach Claude. Check your internet connection."
+            is AnthropicServiceException -> "Claude returned an error (${e.statusCode()}). Try again shortly."
+            else -> "Something went wrong: ${e.message ?: e.javaClass.simpleName}"
+        }
     }
 }
