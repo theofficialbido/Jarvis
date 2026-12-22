@@ -270,7 +270,8 @@ class AssistActivity : ComponentActivity() {
                         IconButton(onClick = { finish() }) { Icon(Icons.Default.Close, "Close") }
                     }
 
-                    Column(Modifier.heightIn(max = 380.dp).verticalScroll(scroll)) {
+                    // weight: the header and the input row get their space first
+                    Column(Modifier.weight(1f, fill = false).heightIn(max = 380.dp).verticalScroll(scroll)) {
                         if (!lockedView) entries.takeLast(6).forEach { ChatBubble(it) }
                         else if (entries.isNotEmpty() || pending.isNotEmpty()) {
                             Text("Unlock to see your conversation.", color = MaterialTheme.colorScheme.onSurfaceVariant,
