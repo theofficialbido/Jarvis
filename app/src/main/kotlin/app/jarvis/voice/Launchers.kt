@@ -1,5 +1,6 @@
 package app.jarvis.voice
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -25,6 +26,8 @@ class JarvisTileService : TileService() {
         }
     }
 
+    // the Intent overload is only reached below Android 14, where it is the one that exists
+    @SuppressLint("StartActivityAndCollapseDeprecated")
     override fun onClick() {
         val go = Runnable {
             if (Build.VERSION.SDK_INT >= 34) {
