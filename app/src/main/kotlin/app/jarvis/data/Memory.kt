@@ -15,4 +15,13 @@ class Memory(ctx: Context) {
         if (clean.isEmpty() || read().lines().any { it.equals(clean, ignoreCase = true) }) return
         file.appendText(clean + "\n")
     }
+
+    companion object {
+        /** The user's [edited] text plus any facts saved to [current] since the editor loaded [loaded]. */
+        internal fun merge(edited: String, loaded: String, current: String): String {
+            val before = loaded.lines().toSet()
+            val added = current.lines().filter { it.isNotBlank() && it !in before }
+            return (listOf(edited.trimEnd()) + added).joinToString("\n")
+        }
+    }
 }

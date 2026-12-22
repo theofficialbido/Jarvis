@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +48,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.jarvis.JarvisApp
 import app.jarvis.agent.tools.AppApi
+import app.jarvis.data.Memory
 import app.jarvis.data.Settings as JarvisSettings
 import java.time.LocalDate
 
@@ -184,10 +186,19 @@ fun SettingsScreen(app: JarvisApp, modifier: Modifier, requestPermissions: () ->
 
         // ---- memory
         Section("What Jarvis knows about you")
-        var mem by remember { mutableStateOf(app.memory.read()) }
+        var loaded by rememberSaveable { mutableStateOf(app.memory.read()) }
+        var mem by rememberSaveable { mutableStateOf(loaded) }
+        var memSaved by remember { mutableStateOf(false) }
+        LaunchedEffect(tick) { if (mem == loaded) { loaded = app.memory.read(); mem = loaded } } // Jarvis may have learned something
         OutlinedTextField(mem, { mem = it }, Modifier.fillMaxWidth(), minLines = 3,
             placeholder = { Text("One fact per line, e.g. \"Sam is my brother Samir\"") })
-        OutlinedButton({ app.memory.write(mem) }, Modifier.padding(top = 6.dp)) { Text("Save") }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+            OutlinedButton({
+                app.memory.write(Memory.merge(mem, loaded, app.memory.read()))
+                loaded = app.memory.read(); mem = loaded; memSaved = true
+            }, enabled = mem != loaded) { Text("Save") }
+            if (memSaved && mem == loaded) Text("  Saved", style = MaterialTheme.typography.bodyMedium)
+        }
 
         // ---- updates
         Section("Updates")
