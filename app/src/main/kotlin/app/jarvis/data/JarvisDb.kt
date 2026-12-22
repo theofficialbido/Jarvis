@@ -68,6 +68,10 @@ interface InboxDao {
     @Query("SELECT * FROM inbox WHERE notifKey = :key AND text = :text AND postedAt > :since LIMIT 1")
     suspend fun findDuplicate(key: String, text: String, since: Long): InboxItem?
 
+    /** What is already kept from one notification (one chat). */
+    @Query("SELECT text FROM inbox WHERE notifKey = :key AND postedAt > :since")
+    suspend fun recentTexts(key: String, since: Long): List<String>
+
     @Query("SELECT * FROM inbox WHERE priority IS NULL AND status = 'open' ORDER BY postedAt LIMIT :limit")
     suspend fun unscored(limit: Int): List<InboxItem>
 
