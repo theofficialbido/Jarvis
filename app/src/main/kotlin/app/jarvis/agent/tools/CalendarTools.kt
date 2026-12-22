@@ -221,7 +221,7 @@ class CalendarUpdate(private val ctx: Context) : JarvisTool(
 
 class CalendarDelete(private val ctx: Context) : JarvisTool(
     "calendar_delete",
-    "Delete a calendar event (get event_id from calendar_list). Needs the user's confirmation.",
+    "Delete a calendar event (get event_id from calendar_list). Deleting a recurring event deletes the whole series, past and future; a single occurrence can't be deleted here. Needs the user's confirmation.",
     """{"type":"object","properties":{"event_id":{"type":"integer"}},"required":["event_id"]}""",
     Risk.CONFIRM,
 ) {
@@ -231,15 +231,19 @@ class CalendarDelete(private val ctx: Context) : JarvisTool(
         PhoneCalendar.requirePermission(ctx, write = true)
         val id = input.getLong("event_id")
         val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id)
-        ctx.contentResolver.query(uri, arrayOf(CalendarContract.Events.TITLE, CalendarContract.Events.DTSTART), null, null, null)?.use { c ->
+        ctx.contentResolver.query(uri, arrayOf(CalendarContract.Events.TITLE, CalendarContract.Events.DTSTART, CalendarContract.Events.ALL_DAY, CalendarContract.Events.RRULE, CalendarContract.Events.RDATE), null, null, null)?.use { c ->
             if (!c.moveToFirst()) return@withContext "No event $id."
             input.put("_title", c.getString(0) ?: "(no title)")
-            input.put("_when", PhoneCalendar.localString(c.getLong(1)))
+            input.put("_when", if (c.getInt(2) == 1) Instant.ofEpochMilli(c.getLong(1)).atZone(ZoneOffset.UTC).toLocalDate().toString()
+                else PhoneCalendar.localString(c.getLong(1)))
+            input.put("_series", !c.getString(3).isNullOrBlank() || !c.getString(4).isNullOrBlank())
         } ?: return@withContext "No event $id."
         null
     }
 
-    override fun describe(input: JSONObject) = "Delete \"${input.optString("_title")}\" (${input.optString("_when").replace('T', ' ')}) from your calendar"
+    override fun describe(input: JSONObject) =
+        if (input.optBoolean("_series")) "Delete the whole repeating series \"${input.optString("_title")}\" (every occurrence, past and future) from your calendar"
+        else "Delete \"${input.optString("_title")}\" (${input.optString("_when").replace('T', ' ')}) from your calendar"
 
     override suspend fun run(input: JSONObject): String = withContext(Dispatchers.IO) {
         val n = ctx.contentResolver.delete(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, input.getLong("event_id")), null, null)
