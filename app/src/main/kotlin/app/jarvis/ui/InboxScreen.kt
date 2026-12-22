@@ -59,7 +59,7 @@ fun InboxScreen(app: JarvisApp, modifier: Modifier, onAsk: (String) -> Unit) {
     val now = System.currentTimeMillis()
     val visible = items.filter { it.snoozeUntil < now }
 
-    LazyColumn(modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+    LazyColumn(modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 88.dp)) { // room for the mic button
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Inbox", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))

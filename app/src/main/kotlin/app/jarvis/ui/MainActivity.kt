@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -66,7 +67,7 @@ class MainActivity : ComponentActivity() {
                         if (tab != TAB_SETTINGS && hasKey) FloatingActionButton(onClick = ::openVoice) { Icon(Icons.Default.Mic, "Talk to Jarvis") }
                     },
                 ) { pad ->
-                    val m = Modifier.padding(pad)
+                    val m = Modifier.padding(pad).consumeWindowInsets(pad)
                     when (tab) {
                         TAB_INBOX, TAB_CHAT -> when {
                             !hasKey -> WelcomeScreen(m) { tab = TAB_SETTINGS }
