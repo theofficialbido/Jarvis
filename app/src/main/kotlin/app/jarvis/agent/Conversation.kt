@@ -78,7 +78,7 @@ class Conversation(private val app: JarvisApp) {
                 history = turn.history
                 notes.clear()
                 _pending.update { it + turn.pending }
-                reply(turn.text)
+                reply(turn.error?.let { "I started on that, then hit a problem. ${errorText(it)}" } ?: turn.text)
             } catch (e: Exception) {
                 reply(errorText(e))
             } finally {

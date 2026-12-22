@@ -50,11 +50,13 @@ class Agent(private val app: JarvisApp, private val tools: List<JarvisTool>) {
     // Sorted so the tool list is byte-identical on every request; any change would break the prompt cache.
     private val toolDefs: List<Tool> by lazy { tools.sortedBy { it.name }.map { it.toSdkTool() } }
 
-    class Turn(val text: String, val pending: List<PendingAction>, val history: List<MessageParam>)
+    /** [error] is set when a request failed after tools had already run; [history] then ends with their results. */
+    class Turn(val text: String, val pending: List<PendingAction>, val history: List<MessageParam>, val error: Exception? = null)
 
     /**
      * Runs one user turn. [history] is never modified: the returned [Turn.history] has the new messages appended, and
-     * the caller keeps it only if the turn succeeded. A failed request therefore never leaves a dangling tool call.
+     * the caller keeps it. A failure before any tool ran is thrown, so nothing is kept; a later one is returned as
+     * [Turn.error] with the tool results, so a retry does not repeat what is done. Neither leaves a dangling tool call.
      */
     suspend fun runTurn(history: List<MessageParam>, userText: String, onStep: (String) -> Unit): Turn =
         withContext(Dispatchers.IO) {
@@ -68,7 +70,12 @@ class Agent(private val app: JarvisApp, private val tools: List<JarvisTool>) {
             var ranTools = false
 
             repeat(MAX_STEPS) {
-                val response = client.messages().create(buildParams(model, work))
+                val response = try {
+                    client.messages().create(buildParams(model, work))
+                } catch (e: Exception) {
+                    if (!ranTools) throw e
+                    return@withContext Turn("", pending, work, e)
+                }
                 Usage.record(app, model, response.usage())
                 val text = response.content().mapNotNull { it.text().orElse(null)?.text() }
                     .joinToString("\n").trim()
