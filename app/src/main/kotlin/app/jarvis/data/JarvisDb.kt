@@ -89,6 +89,14 @@ interface InboxDao {
     @Query("UPDATE inbox SET snoozeUntil = :until WHERE id = :id") suspend fun snooze(id: Long, until: Long)
     @Query("DELETE FROM inbox WHERE postedAt < :before") suspend fun purge(before: Long)
 
+    /** Stores a ranking without touching what the user did with the item in the meantime. */
+    @Query(
+        "UPDATE inbox SET priority = :priority, needsAction = :needsAction, summary = :summary, " +
+            "suggestedAction = :suggestedAction WHERE id = :id"
+    )
+    suspend fun setRanking(id: Long, priority: String, needsAction: Boolean, summary: String, suggestedAction: String)
+    @Query("UPDATE inbox SET alerted = 1 WHERE id = :id") suspend fun setAlerted(id: Long)
+
     /** After replying in a chat, its open notifications are handled. */
     @Query("UPDATE inbox SET status = 'done' WHERE conversationKey = :key AND status = 'open'")
     suspend fun closeConversation(key: String)
