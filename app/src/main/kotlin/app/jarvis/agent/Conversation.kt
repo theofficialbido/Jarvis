@@ -71,12 +71,13 @@ class Conversation(private val app: JarvisApp) {
             }
             say(text, fromUser = true)
             _status.value = "Thinking"
-            val userText = if (notes.isEmpty()) text else
-                notes.joinToString("\n", prefix = "(Since your last message: ", postfix = ")\n\n") + text
+            val sent = notes.toList()
+            val userText = if (sent.isEmpty()) text else
+                sent.joinToString("\n", prefix = "(Since your last message: ", postfix = ")\n\n") + text
             try {
                 val turn = agent.runTurn(history, userText) { _status.value = it }
                 history = turn.history
-                notes.clear()
+                notes.subList(0, sent.size).clear() // a card confirmed meanwhile is told next time
                 _pending.update { it + turn.pending }
                 reply(turn.error?.let { "I started on that, then hit a problem. ${errorText(it)}" } ?: turn.text)
             } catch (e: Exception) {
