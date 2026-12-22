@@ -23,6 +23,8 @@ import java.util.TimeZone
 
 /** The phone's own calendar (CalendarContract), which covers every account synced to the device. */
 object PhoneCalendar {
+    const val MAX_EVENTS = 100
+
     fun requirePermission(ctx: Context, write: Boolean = false) {
         val perm = if (write) Manifest.permission.WRITE_CALENDAR else Manifest.permission.READ_CALENDAR
         if (ctx.checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED)
@@ -31,8 +33,8 @@ object PhoneCalendar {
 
     data class Event(val id: Long, val title: String, val begin: Long, val end: Long, val allDay: Boolean, val location: String, val calendar: String)
 
-    /** Events overlapping [from, to) in local time, recurring ones expanded. */
-    fun events(ctx: Context, from: LocalDate, toExclusive: LocalDate): List<Event> {
+    /** Events overlapping [from, to) in local time, recurring ones expanded, whose title contains [search]. At most [limit]. */
+    fun events(ctx: Context, from: LocalDate, toExclusive: LocalDate, search: String = "", limit: Int = MAX_EVENTS): List<Event> {
         requirePermission(ctx)
         val zone = ZoneId.systemDefault()
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
@@ -46,11 +48,20 @@ object PhoneCalendar {
         )
         val out = mutableListOf<Event>()
         ctx.contentResolver.query(uri, proj, "${CalendarContract.Instances.VISIBLE} = 1", null, "${CalendarContract.Instances.BEGIN} ASC")?.use { c ->
-            while (c.moveToNext() && out.size < 100) {
-                out += Event(c.getLong(0), c.getString(1) ?: "(no title)", c.getLong(2), c.getLong(3), c.getInt(4) == 1, c.getString(5) ?: "", c.getString(6) ?: "")
+            while (c.moveToNext() && out.size < limit) {
+                val e = Event(c.getLong(0), c.getString(1) ?: "(no title)", c.getLong(2), c.getLong(3), c.getInt(4) == 1, c.getString(5) ?: "", c.getString(6) ?: "")
+                if (inRange(e.begin, e.end, e.allDay, from, toExclusive, zone) && e.title.contains(search, ignoreCase = true)) out += e
             }
         }
         return out
+    }
+
+    /** The provider also returns events that only touch the range, and compares all-day ones (UTC midnights) as if local. */
+    internal fun inRange(begin: Long, end: Long, allDay: Boolean, from: LocalDate, toExclusive: LocalDate, zone: ZoneId): Boolean {
+        val z = if (allDay) ZoneOffset.UTC else zone
+        val start = from.atStartOfDay(z).toInstant().toEpochMilli()
+        val stop = toExclusive.atStartOfDay(z).toInstant().toEpochMilli()
+        return begin < stop && (end > start || begin >= start)
     }
 
     fun toJson(e: Event): JSONObject = JSONObject().apply {
@@ -103,8 +114,10 @@ class CalendarList(private val ctx: Context) : JarvisTool(
         if (to.isBefore(from)) throw ToolError("to_date is before from_date.")
         if (to.isAfter(from.plusDays(92))) throw ToolError("Ask for at most three months at a time.")
         val q = input.optString("search").trim()
-        val events = PhoneCalendar.events(ctx, from, to.plusDays(1)).filter { q.isEmpty() || it.title.contains(q, ignoreCase = true) }
-        if (events.isEmpty()) "No events." else JSONArray(events.map(PhoneCalendar::toJson)).toString()
+        val max = PhoneCalendar.MAX_EVENTS
+        val events = PhoneCalendar.events(ctx, from, to.plusDays(1), q, limit = max + 1)
+        if (events.isEmpty()) "No events." else JSONArray(events.take(max).map(PhoneCalendar::toJson)).toString() +
+            (if (events.size > max) "\nOnly the first $max events are listed; there are more. Use a shorter period or a search." else "")
     }
 }
 
