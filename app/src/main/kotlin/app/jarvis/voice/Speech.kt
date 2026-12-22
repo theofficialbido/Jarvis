@@ -68,12 +68,20 @@ class Listener(
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+        if (listening) r.cancel() // starting while a session is still open fails as "busy"
         listening = true
         r.startListening(intent)
     }
 
+    /** Ends the recording but still delivers what was heard. */
     fun stop() {
         recognizer?.stopListening()
+    }
+
+    /** Ends the recording and drops what was heard. */
+    fun cancel() {
+        listening = false
+        recognizer?.cancel()
     }
 
     fun destroy() {

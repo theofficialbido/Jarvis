@@ -181,6 +181,13 @@ class AssistActivity : ComponentActivity() {
         listening = false
     }
 
+    /** The user chose to type or tap instead: whatever the mic heard must not be sent as well. */
+    private fun cancelListening() {
+        listener.cancel()
+        listening = false
+        partial = ""
+    }
+
     private val locked get() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
     /** Runs [block] now, or after the user unlocks the phone. */
@@ -197,6 +204,11 @@ class AssistActivity : ComponentActivity() {
     private fun submit(text: String) {
         touch()
         whenUnlocked { app.conversation.send(text) }
+    }
+
+    private fun submitTyped(text: String) {
+        cancelListening()
+        submit(text)
     }
 
     private fun onReply(reply: String) {
@@ -247,7 +259,7 @@ class AssistActivity : ComponentActivity() {
                             onClick = {
                                 arabic = !arabic
                                 app.settings.voiceLanguage = if (arabic) JarvisSettings.LANG_AR else JarvisSettings.LANG_EN
-                                if (listening) { listener.stop(); listening = false; listen() }
+                                if (listening) { cancelListening(); listen() }
                             },
                             label = { Text(if (arabic) "عربي" else "EN") },
                         )
@@ -270,9 +282,9 @@ class AssistActivity : ComponentActivity() {
                         }
                         if (!lockedView) pending.forEach { a ->
                             PendingCard(a, app.conversation.draft(a.id),
-                                onEdit = { touch(); app.conversation.edit(a.id, it) },
-                                onConfirm = { edited -> touch(); whenUnlocked { app.conversation.confirm(a.id, edited) } },
-                                onCancel = { touch(); whenUnlocked { app.conversation.cancel(a.id) } })
+                                onEdit = { touch(); if (listening) cancelListening(); app.conversation.edit(a.id, it) },
+                                onConfirm = { edited -> touch(); cancelListening(); whenUnlocked { app.conversation.confirm(a.id, edited) } },
+                                onCancel = { touch(); cancelListening(); whenUnlocked { app.conversation.cancel(a.id) } })
                         }
                         if (entries.isEmpty() && partial.isBlank() && !listening && hint == null) {
                             Text("Tap the mic and ask me anything: plans, reminders, your inbox, your budget.",
@@ -287,11 +299,11 @@ class AssistActivity : ComponentActivity() {
                     Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
-                            typed, { typed = it; touch() }, Modifier.weight(1f),
+                            typed, { typed = it; touch(); if (listening) cancelListening() }, Modifier.weight(1f),
                             placeholder = { Text(if (arabic) "أو اكتب…" else "Or type…") }, singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(onSend = { if (typed.isNotBlank()) { submit(typed); typed = "" } }),
-                            trailingIcon = if (typed.isNotBlank()) { { IconButton({ submit(typed); typed = "" }) { Icon(Icons.AutoMirrored.Filled.Send, "Send") } } } else null,
+                            keyboardActions = KeyboardActions(onSend = { if (typed.isNotBlank()) { submitTyped(typed); typed = "" } }),
+                            trailingIcon = if (typed.isNotBlank()) { { IconButton({ submitTyped(typed); typed = "" }) { Icon(Icons.AutoMirrored.Filled.Send, "Send") } } } else null,
                         )
                         MicButton(listening, level) { if (listening) stopListening() else listen() }
                     }
