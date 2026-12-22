@@ -47,6 +47,8 @@ class Conversation(private val app: JarvisApp) {
     private var latestCards = emptySet<String>()
     /** Outcomes of confirmed/cancelled actions, told to Claude at the start of the next turn. */
     private val notes = mutableListOf<String>()
+    /** Edited text of waiting cards, by action id. */
+    private val drafts = mutableMapOf<String, String>()
 
     fun send(text: String) {
         val t = text.trim()
@@ -103,15 +105,22 @@ class Conversation(private val app: JarvisApp) {
         }
     }
 
+    /** Remembers what the user typed on a card, so approving it by voice or in the other screen sends the edited text. */
+    fun edit(id: String, text: String) { drafts[id] = text }
+    fun draft(id: String): String? = drafts[id]
+
     fun confirm(id: String, edited: String? = null) {
         val action = _pending.value.firstOrNull { it.id == id } ?: return
         _pending.update { list -> list.filter { it.id != id } }
+        val text = edited ?: drafts[id]
+        drafts.remove(id)
         scope.launch {
             _status.value = action.tool.label
-            val result = agent.dispatcher.execute(action, edited)
+            val result = agent.dispatcher.execute(action, text)
             _status.value = null
-            notes += if (result.isError) "The user confirmed \"${action.summary}\" but it failed: ${result.result}"
-            else "The user confirmed \"${action.summary}\". Result: ${result.result}"
+            val what = action.tool.describe(action.input) // the summary may predate the edit
+            notes += if (result.isError) "The user confirmed \"$what\" but it failed: ${result.result}"
+            else "The user confirmed \"$what\". Result: ${result.result}"
             reply(if (result.isError) "That didn't work: ${result.result}" else result.result.ifBlank { "Done." })
             lastUse = System.currentTimeMillis()
         }
@@ -120,6 +129,7 @@ class Conversation(private val app: JarvisApp) {
     fun cancel(id: String) {
         val action = _pending.value.firstOrNull { it.id == id } ?: return
         _pending.update { list -> list.filter { it.id != id } }
+        drafts.remove(id)
         notes += "The user cancelled \"${action.summary}\"."
         reply("Okay, cancelled.")
     }

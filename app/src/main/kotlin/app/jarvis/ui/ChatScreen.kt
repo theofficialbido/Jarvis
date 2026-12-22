@@ -58,7 +58,7 @@ fun ChatScreen(app: JarvisApp, modifier: Modifier, onMic: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             items(entries) { ChatBubble(it) }
-            items(pending, key = { it.id }) { a -> PendingCard(a, { edited -> conv.confirm(a.id, edited) }, { conv.cancel(a.id) }) }
+            items(pending, key = { it.id }) { a -> PendingCard(a, conv.draft(a.id), { conv.edit(a.id, it) }, { edited -> conv.confirm(a.id, edited) }, { conv.cancel(a.id) }) }
             status?.let { s -> item { Text("$s…", color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 6.dp)) } }
         }
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 88.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically,

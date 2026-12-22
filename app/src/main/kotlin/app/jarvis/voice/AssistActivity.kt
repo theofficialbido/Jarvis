@@ -246,7 +246,8 @@ class AssistActivity : ComponentActivity() {
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
                         }
                         pending.forEach { a ->
-                            PendingCard(a,
+                            PendingCard(a, app.conversation.draft(a.id),
+                                onEdit = { touch(); app.conversation.edit(a.id, it) },
                                 onConfirm = { edited -> touch(); whenUnlocked { app.conversation.confirm(a.id, edited) } },
                                 onCancel = { touch(); app.conversation.cancel(a.id) })
                         }
