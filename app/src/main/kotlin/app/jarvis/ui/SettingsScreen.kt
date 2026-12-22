@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
@@ -26,6 +28,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -40,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
@@ -82,9 +86,18 @@ fun SettingsScreen(app: JarvisApp, modifier: Modifier, requestPermissions: () ->
             style = MaterialTheme.typography.bodyMedium)
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(key, { key = it }, Modifier.weight(1f).padding(end = 8.dp), singleLine = true,
-                placeholder = { Text("sk-ant-…") }, visualTransformation = PasswordVisualTransformation())
+                placeholder = { Text("sk-ant-…") }, visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password))
             Button({ s.apiKey = key; key = ""; keySet = s.apiKey.isNotBlank() }, enabled = key.isNotBlank()) { Text("Save") }
         }
+        var removing by remember { mutableStateOf(false) }
+        if (keySet) TextButton({ removing = true }) { Text("Remove key") }
+        if (removing) AlertDialog(
+            onDismissRequest = { removing = false }, title = { Text("Remove the API key?") },
+            text = { Text("Jarvis stops working until you add a key again.") },
+            confirmButton = { TextButton({ s.apiKey = ""; keySet = false; removing = false }) { Text("Remove") } },
+            dismissButton = { TextButton({ removing = false }) { Text("Cancel") } },
+        )
 
         // ---- name
         Section("What should Jarvis call you?")
