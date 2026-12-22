@@ -65,16 +65,23 @@ class Agent(private val app: JarvisApp, private val tools: List<JarvisTool>) {
             val pending = mutableListOf<PendingAction>()
             val model = app.settings.agentModel
             val client = Claude.client(app)
+            var ranTools = false
 
             repeat(MAX_STEPS) {
                 val response = client.messages().create(buildParams(model, work))
                 Usage.record(app, model, response.usage())
-                work += response.toParam()
-
                 val text = response.content().mapNotNull { it.text().orElse(null)?.text() }
                     .joinToString("\n").trim()
+
+                // A cut-off tool call or an empty answer would make every later request fail, so only the words are kept.
+                fun finish(reply: String): Turn {
+                    val clean = text.isNotBlank() && response.content().none { it.toolUse().isPresent }
+                    work += if (clean) response.toParam() else assistantText(reply)
+                    return Turn(reply, pending, work)
+                }
                 when (response.stopReason().orElse(null)) {
                     StopReason.TOOL_USE -> {
+                        work += response.toParam()
                         val results = response.content().mapNotNull { it.toolUse().orElse(null) }.map { call ->
                             dispatcher.tool(call.name())?.let { onStep(it.label) }
                             val input = jsonMapper().writeValueAsString(call._input())
@@ -92,19 +99,28 @@ class Agent(private val app: JarvisApp, private val tools: List<JarvisTool>) {
                         }
                         // all results of one assistant turn go back together, in a single user message
                         work += MessageParam.ofUserOfContentBlockParams(results)
+                        ranTools = true
                         onStep("Thinking")
                     }
-                    StopReason.REFUSAL -> return@withContext Turn(
-                        text.ifBlank { "Sorry, I can't help with that one." }, pending, work
+                    StopReason.REFUSAL -> {
+                        val reply = text.ifBlank { "Sorry, I can't help with that one." }
+                        // A refused message that stays in the history gets the next ones refused too. It is only kept
+                        // when tools already ran, so Claude still knows what was done.
+                        if (!ranTools) return@withContext Turn(reply, pending, history)
+                        work += assistantText(reply)
+                        return@withContext Turn(reply, pending, work)
+                    }
+                    StopReason.MAX_TOKENS -> return@withContext finish(
+                        text.ifBlank { "That answer got cut off. Try asking for something shorter." }
                     )
-                    StopReason.MAX_TOKENS -> return@withContext Turn(
-                        text.ifBlank { "That answer got cut off. Try asking for something shorter." }, pending, work
-                    )
-                    else -> return@withContext Turn(text.ifBlank { "Done." }, pending, work)
+                    else -> return@withContext finish(text.ifBlank { "Done." })
                 }
             }
             Turn("I stopped after too many steps. Try breaking that into smaller requests.", pending, work)
         }
+
+    private fun assistantText(text: String): MessageParam =
+        MessageParam.ofAssistant(text)
 
     private fun buildParams(model: String, messages: List<MessageParam>): MessageCreateParams {
         // Tools and the stable instructions come first and are cached; the clock goes after the cache breakpoint.
