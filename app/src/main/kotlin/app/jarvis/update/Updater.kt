@@ -29,7 +29,8 @@ sealed interface UpdateState {
     data class Downloading(val release: Release, val done: Long, val total: Long) : UpdateState
     data class Installing(val release: Release) : UpdateState
     data class NeedsPermission(val release: Release) : UpdateState
-    data class Failed(val message: String) : UpdateState
+    /** [updating] is false when only the check failed, which does not need a dialog. */
+    data class Failed(val message: String, val updating: Boolean = false) : UpdateState
 }
 
 /** Checks GitHub Releases for a newer Jarvis, downloads it, verifies it is signed like this install, and installs it. */
@@ -90,12 +91,12 @@ object Updater {
             file.parentFile!!.apply { listFiles()?.forEach { it.delete() }; mkdirs() }
             _state.value = UpdateState.Downloading(r, 0, r.apkSize)
             download(r, file)
-            verify(app, file)?.let { _state.value = UpdateState.Failed(it); file.delete(); return@withContext }
+            verify(app, file)?.let { _state.value = UpdateState.Failed(it, updating = true); file.delete(); return@withContext }
             _state.value = UpdateState.Installing(r)
             install(app, file)
         } catch (e: Exception) {
             file.delete()
-            _state.value = UpdateState.Failed("Update failed: ${e.message ?: "download error"}")
+            _state.value = UpdateState.Failed("Update failed: ${e.message ?: "download error"}", updating = true)
         }
     }
 
@@ -110,10 +111,15 @@ object Updater {
         _state.value = UpdateState.Idle
     }
 
-    fun dismiss() { if (_state.value is UpdateState.Failed || _state.value is UpdateState.NeedsPermission) _state.value = UpdateState.Idle }
+    fun dismiss() {
+        val s = _state.value
+        if (s is UpdateState.Failed || s is UpdateState.NeedsPermission) _state.value = UpdateState.Idle
+        // Android does not always report back when its install screen is left, so the update is offered again.
+        else if (s is UpdateState.Installing) _state.value = UpdateState.Available(s.release)
+    }
 
     internal fun reportInstall(ok: Boolean, message: String?) {
-        _state.value = if (ok) UpdateState.Idle else UpdateState.Failed(message ?: "The installer stopped.")
+        _state.value = if (ok) UpdateState.Idle else UpdateState.Failed(message ?: "The installer stopped.", updating = true)
     }
 
     private fun open(url: String): HttpURLConnection = (URL(url).openConnection() as HttpURLConnection).apply {

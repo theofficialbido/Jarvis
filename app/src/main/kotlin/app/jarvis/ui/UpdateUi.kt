@@ -117,7 +117,8 @@ fun UpdatePrompt(app: JarvisApp) {
         )
         is UpdateState.Installing -> AlertDialog(
             onDismissRequest = {}, title = { Text("Installing ${st.release.version}") },
-            text = { Text("Verified. Confirm the install when Android asks.") }, confirmButton = {},
+            text = { Text("Verified. Confirm the install when Android asks. If nothing appears, close this and update again from Settings.") },
+            confirmButton = { TextButton({ hidden = st.release.version; Updater.dismiss() }) { Text("Close") } },
         )
         is UpdateState.NeedsPermission -> AlertDialog(
             onDismissRequest = { Updater.dismiss() }, title = { Text("Allow installing updates") },
@@ -125,7 +126,7 @@ fun UpdatePrompt(app: JarvisApp) {
             confirmButton = { Button({ Updater.openInstallPermission(ctx); Updater.dismiss() }) { Text("Open settings") } },
             dismissButton = { TextButton({ Updater.dismiss() }) { Text("Cancel") } },
         )
-        is UpdateState.Failed -> if (st.message.startsWith("Update") || st.message.startsWith("The ") || st.message.startsWith("Install")) AlertDialog(
+        is UpdateState.Failed -> if (st.updating) AlertDialog(
             onDismissRequest = { Updater.dismiss() }, title = { Text("Update problem") }, text = { Text(st.message) },
             confirmButton = { TextButton({ Updater.dismiss() }) { Text("OK") } },
         )
