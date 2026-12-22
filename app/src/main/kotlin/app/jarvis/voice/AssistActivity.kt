@@ -2,7 +2,10 @@ package app.jarvis.voice
 
 import android.Manifest
 import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -59,6 +62,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -90,6 +94,11 @@ class AssistActivity : ComponentActivity() {
     private var hint by mutableStateOf<String?>(null)
     private var arabic by mutableStateOf(false)
     private var lastActivity = System.currentTimeMillis()
+    /** [locked], as state the sheet can draw from. */
+    private var lockedView by mutableStateOf(true)
+    private val unlockReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) { lockedView = locked }
+    }
 
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startListening() else hint = "Jarvis needs microphone access to hear you. You can still type."
@@ -104,6 +113,8 @@ class AssistActivity : ComponentActivity() {
             onError = { msg -> listening = false; partial = ""; hint = msg },
             onLevel = { level = it },
         )
+        lockedView = locked
+        ContextCompat.registerReceiver(this, unlockReceiver, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED)
         speaker = Speaker(this) { msg -> runOnUiThread { hint = msg } }
         arabic = app.settings.voiceLanguage == JarvisSettings.LANG_AR
 
@@ -125,8 +136,14 @@ class AssistActivity : ComponentActivity() {
         if (savedInstanceState == null) listen()
     }
 
+    override fun onResume() {
+        super.onResume()
+        lockedView = locked
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        lockedView = locked
         listen() // pressed the shortcut again while open
     }
 
@@ -137,6 +154,7 @@ class AssistActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        unregisterReceiver(unlockReceiver)
         listener.destroy()
         speaker.shutdown()
         super.onDestroy()
@@ -170,7 +188,7 @@ class AssistActivity : ComponentActivity() {
         if (!locked) return block()
         hint = "Unlock to continue"
         getSystemService(KeyguardManager::class.java).requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
-            override fun onDismissSucceeded() { hint = null; block() }
+            override fun onDismissSucceeded() { hint = null; lockedView = false; block() }
             override fun onDismissCancelled() { hint = "Unlock your phone so Jarvis can help." }
             override fun onDismissError() { hint = "Unlock your phone so Jarvis can help." }
         })
@@ -183,6 +201,7 @@ class AssistActivity : ComponentActivity() {
 
     private fun onReply(reply: String) {
         touch()
+        if (locked) return // shown once unlocked, never read out on the lock screen
         val followUp = reply.trim().endsWith("?") || app.conversation.pending.value.isNotEmpty()
         if (app.settings.speakReplies) {
             speaker.speak(reply) { runOnUiThread { if (followUp && !isFinishing) listen() } }
@@ -240,16 +259,20 @@ class AssistActivity : ComponentActivity() {
                     }
 
                     Column(Modifier.heightIn(max = 380.dp).verticalScroll(scroll)) {
-                        entries.takeLast(6).forEach { ChatBubble(it) }
+                        if (!lockedView) entries.takeLast(6).forEach { ChatBubble(it) }
+                        else if (entries.isNotEmpty() || pending.isNotEmpty()) {
+                            Text("Unlock to see your conversation.", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 8.dp))
+                        }
                         if (partial.isNotBlank()) {
                             Text(partial, fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
                         }
-                        pending.forEach { a ->
+                        if (!lockedView) pending.forEach { a ->
                             PendingCard(a, app.conversation.draft(a.id),
                                 onEdit = { touch(); app.conversation.edit(a.id, it) },
                                 onConfirm = { edited -> touch(); whenUnlocked { app.conversation.confirm(a.id, edited) } },
-                                onCancel = { touch(); app.conversation.cancel(a.id) })
+                                onCancel = { touch(); whenUnlocked { app.conversation.cancel(a.id) } })
                         }
                         if (entries.isEmpty() && partial.isBlank() && !listening && hint == null) {
                             Text("Tap the mic and ask me anything: plans, reminders, your inbox, your budget.",
