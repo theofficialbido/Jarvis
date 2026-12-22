@@ -54,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -133,7 +134,12 @@ class AssistActivity : ComponentActivity() {
         }
 
         setContent { JarvisTheme { Sheet() } }
-        if (savedInstanceState == null) listen()
+        if (savedInstanceState?.getBoolean(STATE_LISTENING) != false) listen()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_LISTENING, listening) // turning the phone restarts the recording
     }
 
     override fun onResume() {
@@ -225,7 +231,7 @@ class AssistActivity : ComponentActivity() {
         val entries by app.conversation.entries.collectAsState()
         val pending by app.conversation.pending.collectAsState()
         val status by app.conversation.status.collectAsState()
-        var typed by remember { mutableStateOf("") }
+        var typed by rememberSaveable { mutableStateOf("") }
         val scroll = rememberScrollState()
         LaunchedEffect(entries.size, pending.size, partial) { scroll.animateScrollTo(scroll.maxValue) }
 
@@ -315,6 +321,7 @@ class AssistActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_LISTEN = "app.jarvis.LISTEN"
+        private const val STATE_LISTENING = "listening"
         private const val IDLE_CLOSE_MS = 60_000L
     }
 }

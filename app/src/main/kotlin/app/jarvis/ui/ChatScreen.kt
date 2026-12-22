@@ -25,9 +25,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
@@ -35,17 +32,16 @@ import androidx.compose.ui.unit.dp
 import app.jarvis.JarvisApp
 
 @Composable
-fun ChatScreen(app: JarvisApp, modifier: Modifier, onMic: () -> Unit) {
+fun ChatScreen(app: JarvisApp, modifier: Modifier, text: String, onText: (String) -> Unit, onMic: () -> Unit) {
     val conv = app.conversation
     val entries by conv.entries.collectAsState()
     val pending by conv.pending.collectAsState()
     val status by conv.status.collectAsState()
-    var text by remember { mutableStateOf("") }
     val list = rememberLazyListState()
     val count = entries.size + pending.size + (if (status != null) 1 else 0)
     LaunchedEffect(count) { if (count > 0) list.animateScrollToItem(count - 1) }
 
-    fun send() { if (text.isNotBlank()) { conv.send(text); text = "" } }
+    fun send() { if (text.isNotBlank()) { conv.send(text); onText("") } }
 
     Column(modifier.fillMaxSize().imePadding()) {
         Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -64,7 +60,7 @@ fun ChatScreen(app: JarvisApp, modifier: Modifier, onMic: () -> Unit) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 88.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             OutlinedTextField(
-                text, { text = it }, Modifier.weight(1f), placeholder = { Text("Message Jarvis") },
+                text, onText, Modifier.weight(1f), placeholder = { Text("Message Jarvis") },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }),
                 maxLines = 4,
             )
