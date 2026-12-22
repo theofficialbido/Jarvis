@@ -19,7 +19,7 @@ private val WHATSAPP = setOf("com.whatsapp", "com.whatsapp.w4b")
 
 class WhatsAppReply(private val app: JarvisApp) : JarvisTool(
     "whatsapp_reply",
-    "Reply in an existing WhatsApp chat, through its notification's reply box. Only works for chats with a recent notification (inbox_query canReply). Needs the user's confirmation.",
+    "Reply in an existing chat, through its notification's reply box: a WhatsApp chat by name, or a chat in any messaging app by inbox_id. Only works for chats with a recent notification (inbox_query canReply). Needs the user's confirmation.",
     """{"type":"object","properties":{
         "chat":{"type":"string","description":"Chat name as shown in the notification (person or group)"},
         "inbox_id":{"type":"integer","description":"Alternatively, the inbox item id to reply to"},
@@ -30,10 +30,12 @@ class WhatsAppReply(private val app: JarvisApp) : JarvisTool(
     override val editableField = "message"
 
     override suspend fun precheck(input: JSONObject): String? {
+        input.put("_app", "WhatsApp")
         val entry = if (input.has("inbox_id")) {
             val item = app.db.inbox().byId(input.getLong("inbox_id")) ?: return "No inbox item ${input.getLong("inbox_id")}."
+            input.put("_app", item.appLabel)
             item.conversationKey?.let { ReplyCache.get(it) }
-                ?: return "That notification can't be replied to any more. Use whatsapp_send_new instead."
+                ?: return "That notification can't be replied to any more." + (if (item.pkg in WHATSAPP) " Use whatsapp_send_new instead." else "")
         } else {
             val chat = input.optString("chat").takeIf { it.isNotBlank() } ?: return "Give either chat or inbox_id."
             val matches = ReplyCache.findByChat(chat, WHATSAPP)
@@ -48,7 +50,7 @@ class WhatsAppReply(private val app: JarvisApp) : JarvisTool(
         return null
     }
 
-    override fun describe(input: JSONObject) = "Reply to ${input.optString("_chat")} on WhatsApp: \"${input.getString("message")}\""
+    override fun describe(input: JSONObject) = "Reply to ${input.optString("_chat")} on ${input.optString("_app")}: \"${input.getString("message")}\""
 
     override suspend fun run(input: JSONObject): String {
         val key = input.getString("_key")
