@@ -152,7 +152,7 @@ object YesNo {
 }
 
 object Lang {
-    private val arabicChar = Regex("[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]")
+    private val arabicChar = Regex("[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-\uFEFF]")
 
     /** True when most letters are Arabic script (so "ok تمام" counts, a stray Arabic name in English doesn't). */
     fun isArabic(text: String): Boolean {
