@@ -43,6 +43,8 @@ class Conversation(private val app: JarvisApp) {
 
     private var history: List<MessageParam> = emptyList()
     private var lastUse = 0L
+    /** Ids of the cards the latest turn asked about. */
+    private var latestCards = emptySet<String>()
     /** Outcomes of confirmed/cancelled actions, told to Claude at the start of the next turn. */
     private val notes = mutableListOf<String>()
 
@@ -53,10 +55,20 @@ class Conversation(private val app: JarvisApp) {
     }
 
     private suspend fun handle(text: String) {
-        // A plain "yes"/"no" while something waits for approval is answered here, without another model call.
+        // A plain "yes"/"no" while something waits for approval is answered here, without another model call. A "yes" only
+        // covers the latest turn's cards; when that turn had none it answers something else, so it goes to Claude.
         if (_pending.value.isNotEmpty()) {
             when (YesNo.classify(text)) {
-                YesNo.Answer.YES -> { say(text, fromUser = true); _pending.value.toList().forEach { confirm(it.id) }; return }
+                YesNo.Answer.YES -> {
+                    val cards = cardsForYes(_pending.value, latestCards, System.currentTimeMillis() - lastUse)
+                    if (cards == null) {
+                        _pending.value = emptyList()
+                        say(text, fromUser = true)
+                        reply("That request expired. Ask me again.")
+                        return
+                    }
+                    if (cards.isNotEmpty()) { say(text, fromUser = true); cards.forEach { confirm(it.id) }; return }
+                }
                 YesNo.Answer.NO -> { say(text, fromUser = true); _pending.value.toList().forEach { cancel(it.id) }; return }
                 YesNo.Answer.OTHER -> Unit
             }
@@ -69,6 +81,7 @@ class Conversation(private val app: JarvisApp) {
                 _pending.value = emptyList()
                 if (_entries.value.isNotEmpty()) _entries.value = emptyList()
             }
+            latestCards = emptySet()
             say(text, fromUser = true)
             _status.value = "Thinking"
             val sent = notes.toList()
@@ -79,6 +92,7 @@ class Conversation(private val app: JarvisApp) {
                 history = turn.history
                 notes.subList(0, sent.size).clear() // a card confirmed meanwhile is told next time
                 _pending.update { it + turn.pending }
+                latestCards = turn.pending.map { it.id }.toSet()
                 reply(turn.error?.let { "I started on that, then hit a problem. ${errorText(it)}" } ?: turn.text)
             } catch (e: Exception) {
                 reply(errorText(e))
@@ -137,5 +151,9 @@ class Conversation(private val app: JarvisApp) {
 
     companion object {
         const val IDLE_RESET_MS = 10 * 60 * 1000L
+
+        /** The cards a bare "yes" approves: those of the latest turn, or null when they waited too long to still be meant. */
+        internal fun cardsForYes(pending: List<PendingAction>, latest: Set<String>, idleMs: Long): List<PendingAction>? =
+            if (idleMs > IDLE_RESET_MS) null else pending.filter { it.id in latest }
     }
 }
