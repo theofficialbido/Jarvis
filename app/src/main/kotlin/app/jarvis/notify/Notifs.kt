@@ -1,13 +1,12 @@
 package app.jarvis.notify
 
-import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.app.Notification
+import androidx.core.app.NotificationManagerCompat
 import app.jarvis.R
 import app.jarvis.data.InboxItem
 import app.jarvis.data.Reminder
@@ -50,8 +49,8 @@ object Notifs {
         ctx.getSystemService(NotificationManager::class.java).notify(7001, n)
     }
 
-    private fun allowed(ctx: Context) =
-        ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    /** Whether Jarvis may show notifications. The permission only exists from Android 13; this works on every version. */
+    fun allowed(ctx: Context) = NotificationManagerCompat.from(ctx).areNotificationsEnabled()
 
     private fun openInbox(ctx: Context, request: Int) = PendingIntent.getActivity(
         ctx, request, Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_INBOX),
