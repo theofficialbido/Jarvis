@@ -23,7 +23,7 @@ data class InboxItem(
     val title: String,
     val text: String,
     val postedAt: Long,
-    /** "pkg|title": how a cached reply action (WhatsApp etc.) is found again. Null when there was no reply action. */
+    /** The chat's notification key: how a cached reply action (WhatsApp etc.) is found again. Null when there was no reply action. */
     val conversationKey: String? = null,
     val priority: String? = null, // urgent | today | later | noise
     val needsAction: Boolean = false,
@@ -68,6 +68,10 @@ interface InboxDao {
     @Query("SELECT * FROM inbox WHERE notifKey = :key AND text = :text AND postedAt > :since LIMIT 1")
     suspend fun findDuplicate(key: String, text: String, since: Long): InboxItem?
 
+    /** What is already kept from one notification (one chat). */
+    @Query("SELECT text FROM inbox WHERE notifKey = :key AND postedAt > :since")
+    suspend fun recentTexts(key: String, since: Long): List<String>
+
     @Query("SELECT * FROM inbox WHERE priority IS NULL AND status = 'open' ORDER BY postedAt LIMIT :limit")
     suspend fun unscored(limit: Int): List<InboxItem>
 
@@ -85,6 +89,17 @@ interface InboxDao {
     @Query("UPDATE inbox SET snoozeUntil = :until WHERE id = :id") suspend fun snooze(id: Long, until: Long)
     @Query("DELETE FROM inbox WHERE postedAt < :before") suspend fun purge(before: Long)
 
+    /** Stores a ranking without touching what the user did with the item in the meantime. */
+    @Query(
+        "UPDATE inbox SET priority = :priority, needsAction = :needsAction, summary = :summary, " +
+            "suggestedAction = :suggestedAction WHERE id = :id"
+    )
+    suspend fun setRanking(id: Long, priority: String, needsAction: Boolean, summary: String, suggestedAction: String)
+
+    /** Returns 1 for the one caller that may raise the alert, and 0 when it was raised, handled or snoozed meanwhile. */
+    @Query("UPDATE inbox SET alerted = 1 WHERE id = :id AND alerted = 0 AND status = 'open' AND snoozeUntil <= :now")
+    suspend fun claimAlert(id: Long, now: Long): Int
+
     /** After replying in a chat, its open notifications are handled. */
     @Query("UPDATE inbox SET status = 'done' WHERE conversationKey = :key AND status = 'open'")
     suspend fun closeConversation(key: String)
@@ -93,10 +108,13 @@ interface InboxDao {
 @Dao
 interface ReminderDao {
     @Insert suspend fun insert(r: Reminder): Long
-    @Update suspend fun update(r: Reminder)
+
     @Query("SELECT * FROM reminders WHERE id = :id") suspend fun byId(id: Long): Reminder?
     @Query("SELECT * FROM reminders WHERE done = 0 ORDER BY at") suspend fun upcoming(): List<Reminder>
-    @Query("UPDATE reminders SET done = 1 WHERE id = :id") suspend fun markDone(id: Long)
+
+    /** Returns 1 for the one caller that may show the reminder: an alarm can be delivered twice. */
+    @Query("UPDATE reminders SET done = 1 WHERE id = :id AND done = 0") suspend fun claim(id: Long): Int
+    @Query("UPDATE reminders SET at = :at, done = 0 WHERE id = :id") suspend fun snooze(id: Long, at: Long): Int
     @Query("DELETE FROM reminders WHERE id = :id") suspend fun delete(id: Long): Int
 }
 
@@ -109,7 +127,7 @@ interface UsageDao {
     fun monthCostFlow(monthPrefix: String): Flow<Long>
 }
 
-@Database(entities = [InboxItem::class, Reminder::class, UsageDay::class], version = 1, exportSchema = false)
+@Database(entities = [InboxItem::class, Reminder::class, UsageDay::class], version = 1, exportSchema = true)
 abstract class JarvisDb : RoomDatabase() {
     abstract fun inbox(): InboxDao
     abstract fun reminders(): ReminderDao

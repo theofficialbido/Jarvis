@@ -26,6 +26,8 @@ object Claude {
     fun client(app: JarvisApp): AnthropicClient {
         val key = app.settings.apiKey
         if (key.isBlank()) throw ToolError("Add your Claude API key in Jarvis → Settings first.")
+        // checked here because the HTTP library puts a header it can't send, key and all, into its error
+        if (!Settings.usableKey(key)) throw ToolError("The saved Claude API key has a character that doesn't belong in it. Paste it again in Jarvis → Settings.")
         synchronized(this) {
             if (client == null || key != clientKey) {
                 client = AnthropicOkHttpClient.builder().apiKey(key).build()
@@ -50,37 +52,52 @@ class Agent(private val app: JarvisApp, private val tools: List<JarvisTool>) {
     // Sorted so the tool list is byte-identical on every request; any change would break the prompt cache.
     private val toolDefs: List<Tool> by lazy { tools.sortedBy { it.name }.map { it.toSdkTool() } }
 
-    class Turn(val text: String, val pending: List<PendingAction>, val history: List<MessageParam>)
+    /** [error] is set when a request failed after tools had already run; [history] then ends with their results. */
+    class Turn(val text: String, val pending: List<PendingAction>, val history: List<MessageParam>, val error: Exception? = null)
 
     /**
-     * Runs one user turn. [history] is never modified: the returned [Turn.history] has the new messages appended, and
-     * the caller keeps it only if the turn succeeded. A failed request therefore never leaves a dangling tool call.
+     * Runs one user turn. [notes] are the outcomes of earlier cards, told to Claude before [userText]. [history] is never modified: the returned [Turn.history] has the new messages appended, and
+     * the caller keeps it. A failure before any tool ran is thrown, so nothing is kept; a later one is returned as
+     * [Turn.error] with the tool results, so a retry does not repeat what is done. Neither leaves a dangling tool call.
      */
-    suspend fun runTurn(history: List<MessageParam>, userText: String, onStep: (String) -> Unit): Turn =
+    suspend fun runTurn(history: List<MessageParam>, notes: List<String>, userText: String, onStep: (String) -> Unit): Turn =
         withContext(Dispatchers.IO) {
             val work = history.toMutableList()
+            val said = if (notes.isEmpty()) listOf(userText) else listOf(Prompt.note(notes), userText)
             work += MessageParam.ofUserOfContentBlockParams(
-                listOf(ContentBlockParam.ofText(TextBlockParam.builder().text(userText).build()))
+                said.map { ContentBlockParam.ofText(TextBlockParam.builder().text(it).build()) }
             )
             val pending = mutableListOf<PendingAction>()
             val model = app.settings.agentModel
             val client = Claude.client(app)
+            var ranTools = false
 
             repeat(MAX_STEPS) {
-                val response = client.messages().create(buildParams(model, work))
+                val response = try {
+                    client.messages().create(buildParams(model, work))
+                } catch (e: Exception) {
+                    if (!ranTools) throw e
+                    return@withContext Turn("", pending, work, e)
+                }
                 Usage.record(app, model, response.usage())
-                work += response.toParam()
-
                 val text = response.content().mapNotNull { it.text().orElse(null)?.text() }
                     .joinToString("\n").trim()
+
+                // A cut-off tool call or an empty answer would make every later request fail, so only the words are kept.
+                fun finish(reply: String): Turn {
+                    val clean = text.isNotBlank() && response.content().none { it.toolUse().isPresent }
+                    work += if (clean) response.toParam() else assistantText(reply)
+                    return Turn(reply, pending, work)
+                }
                 when (response.stopReason().orElse(null)) {
                     StopReason.TOOL_USE -> {
+                        work += response.toParam()
                         val results = response.content().mapNotNull { it.toolUse().orElse(null) }.map { call ->
                             dispatcher.tool(call.name())?.let { onStep(it.label) }
                             val input = jsonMapper().writeValueAsString(call._input())
                             val (content, isError) = when (val d = dispatcher.dispatch(call.name(), input)) {
                                 is Dispatch.Ran -> d.result to d.isError
-                                is Dispatch.Pending -> {
+                                is Dispatch.Pending -> if (pending.any { it.sameAs(d.action) }) Dispatcher.DUPLICATE_NOTE to true else {
                                     pending += d.action
                                     Dispatcher.PENDING_NOTE to false
                                 }
@@ -92,19 +109,28 @@ class Agent(private val app: JarvisApp, private val tools: List<JarvisTool>) {
                         }
                         // all results of one assistant turn go back together, in a single user message
                         work += MessageParam.ofUserOfContentBlockParams(results)
+                        ranTools = true
                         onStep("Thinking")
                     }
-                    StopReason.REFUSAL -> return@withContext Turn(
-                        text.ifBlank { "Sorry, I can't help with that one." }, pending, work
+                    StopReason.REFUSAL -> {
+                        val reply = text.ifBlank { "Sorry, I can't help with that one." }
+                        // A refused message that stays in the history gets the next ones refused too. It is only kept
+                        // when tools already ran, so Claude still knows what was done.
+                        if (!ranTools) return@withContext Turn(reply, pending, history)
+                        work += assistantText(reply)
+                        return@withContext Turn(reply, pending, work)
+                    }
+                    StopReason.MAX_TOKENS -> return@withContext finish(
+                        text.ifBlank { "That answer got cut off. Try asking for something shorter." }
                     )
-                    StopReason.MAX_TOKENS -> return@withContext Turn(
-                        text.ifBlank { "That answer got cut off. Try asking for something shorter." }, pending, work
-                    )
-                    else -> return@withContext Turn(text.ifBlank { "Done." }, pending, work)
+                    else -> return@withContext finish(text.ifBlank { "Done." })
                 }
             }
             Turn("I stopped after too many steps. Try breaking that into smaller requests.", pending, work)
         }
+
+    private fun assistantText(text: String): MessageParam =
+        MessageParam.ofAssistant(text)
 
     private fun buildParams(model: String, messages: List<MessageParam>): MessageCreateParams {
         // Tools and the stable instructions come first and are cached; the clock goes after the cache breakpoint.

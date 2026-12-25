@@ -13,9 +13,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
@@ -25,6 +31,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -33,11 +40,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
@@ -46,6 +58,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.jarvis.JarvisApp
 import app.jarvis.agent.tools.AppApi
+import app.jarvis.data.Memory
 import app.jarvis.data.Settings as JarvisSettings
 import java.time.LocalDate
 
@@ -68,20 +81,32 @@ fun SettingsScreen(app: JarvisApp, modifier: Modifier, requestPermissions: () ->
     val s = app.settings
     val tick = rememberResumeTick()
 
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+    Column(modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("Settings", style = MaterialTheme.typography.headlineMedium)
 
         // ---- API key
         Section("Claude API key")
         var keySet by remember { mutableStateOf(s.apiKey.isNotBlank()) }
         var key by remember { mutableStateOf("") }
+        val badKey = key.isNotBlank() && !JarvisSettings.usableKey(key)
         Text(if (keySet) "Saved (…${s.apiKey.takeLast(4)}). Paste a new one to replace it." else "Bring your own key from console.anthropic.com. It is stored encrypted on this phone and only ever sent to Anthropic.",
             style = MaterialTheme.typography.bodyMedium)
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(key, { key = it }, Modifier.weight(1f).padding(end = 8.dp), singleLine = true,
-                placeholder = { Text("sk-ant-…") }, visualTransformation = PasswordVisualTransformation())
-            Button({ s.apiKey = key; key = ""; keySet = s.apiKey.isNotBlank() }, enabled = key.isNotBlank()) { Text("Save") }
+                placeholder = { Text("sk-ant-…") }, visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password))
+            Button({ s.apiKey = key; key = ""; keySet = s.apiKey.isNotBlank() }, enabled = key.isNotBlank() && !badKey) { Text("Save") }
         }
+        if (badKey) Text("That has a space or another character that doesn't belong in a key. Copy it again.",
+            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        var removing by remember { mutableStateOf(false) }
+        if (keySet) TextButton({ removing = true }) { Text("Remove key") }
+        if (removing) AlertDialog(
+            onDismissRequest = { removing = false }, title = { Text("Remove the API key?") },
+            text = { Text("Jarvis stops working until you add a key again.") },
+            confirmButton = { TextButton({ s.apiKey = ""; keySet = false; removing = false }) { Text("Remove") } },
+            dismissButton = { TextButton({ removing = false }) { Text("Cancel") } },
+        )
 
         // ---- name
         Section("What should Jarvis call you?")
@@ -96,36 +121,24 @@ fun SettingsScreen(app: JarvisApp, modifier: Modifier, requestPermissions: () ->
             JarvisSettings.MODEL_SONNET to "Claude Sonnet 5.5: quick, and good for everyday requests",
             JarvisSettings.MODEL_OPUS to "Claude Opus 5.5: best at complex planning, about twice the cost",
         ).forEach { (id, label) ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(model == id, { model = id; s.agentModel = id })
-                Text(label, style = MaterialTheme.typography.bodyMedium)
-            }
+            Choice(label, model == id) { model = id; s.agentModel = id }
         }
         Text("Notifications are always ranked by Claude Haiku 5.5, the cheapest model.", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         var speak by remember { mutableStateOf(s.speakReplies) }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-            Text("Read replies aloud", Modifier.weight(1f))
-            Switch(speak, { speak = it; s.speakReplies = it })
-        }
+        SwitchRow("Read replies aloud", speak) { speak = it; s.speakReplies = it }
 
         // ---- language
         Section("Language")
         var lang by remember { mutableStateOf(s.voiceLanguage) }
         var dialect by remember { mutableStateOf(s.arabicDialect) }
         listOf(JarvisSettings.LANG_EN to "English", JarvisSettings.LANG_AR to "العربية (Arabic)").forEach { (id, name) ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(lang == id, { lang = id; s.voiceLanguage = id })
-                Text(name)
-            }
+            Choice(name, lang == id) { lang = id; s.voiceLanguage = id }
         }
         if (lang == JarvisSettings.LANG_AR) {
             Text("Your dialect (for better recognition):", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
             JarvisSettings.ARABIC_DIALECTS.forEach { (tag, name) ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(dialect == tag, { dialect = tag; s.arabicDialect = tag })
-                    Text(name, style = MaterialTheme.typography.bodyMedium)
-                }
+                Choice(name, dialect == tag) { dialect = tag; s.arabicDialect = tag }
             }
         }
         Text("This is the language Jarvis listens for. You can also switch it with the EN / عربي button on the voice sheet. " +
@@ -175,18 +188,31 @@ fun SettingsScreen(app: JarvisApp, modifier: Modifier, requestPermissions: () ->
                 .map { it to label(ctx, it) }.sortedBy { it.second.lowercase() }
         }
         candidates.forEach { (pkg, name) ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(pkg in allow, { on -> allow = if (on) allow + pkg else allow - pkg; s.allowlist = allow })
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .toggleable(pkg in allow, role = Role.Checkbox) { on -> allow = if (on) allow + pkg else allow - pkg; s.allowlist = allow },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(pkg in allow, null, Modifier.padding(horizontal = 12.dp))
                 Text(name)
             }
         }
 
         // ---- memory
         Section("What Jarvis knows about you")
-        var mem by remember { mutableStateOf(app.memory.read()) }
+        var loaded by rememberSaveable { mutableStateOf(app.memory.read()) }
+        var mem by rememberSaveable { mutableStateOf(loaded) }
+        var memSaved by remember { mutableStateOf(false) }
+        LaunchedEffect(tick) { if (mem == loaded) { loaded = app.memory.read(); mem = loaded } } // Jarvis may have learned something
         OutlinedTextField(mem, { mem = it }, Modifier.fillMaxWidth(), minLines = 3,
             placeholder = { Text("One fact per line, e.g. \"Sam is my brother Samir\"") })
-        OutlinedButton({ app.memory.write(mem) }, Modifier.padding(top = 6.dp)) { Text("Save") }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+            OutlinedButton({
+                app.memory.write(Memory.merge(mem, loaded, app.memory.read()))
+                loaded = app.memory.read(); mem = loaded; memSaved = true
+            }, enabled = mem != loaded) { Text("Save") }
+            if (memSaved && mem == loaded) Text("  Saved", style = MaterialTheme.typography.bodyMedium)
+        }
 
         // ---- updates
         Section("Updates")
@@ -208,6 +234,29 @@ fun SettingsScreen(app: JarvisApp, modifier: Modifier, requestPermissions: () ->
     }
 }
 
+/** One option of a list. The whole row can be tapped and is read out as one item. */
+@Composable
+private fun Choice(label: String, selected: Boolean, onSelect: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, role = Role.RadioButton, onClick = onSelect),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected, null, Modifier.padding(horizontal = 12.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+internal fun SwitchRow(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.weight(1f))
+        Switch(on, null)
+    }
+}
+
 @Composable
 private fun Section(title: String) {
     HorizontalDivider(Modifier.padding(top = 20.dp, bottom = 12.dp))
@@ -218,7 +267,7 @@ private fun Section(title: String) {
 private fun CheckRow(label: String, ok: Boolean, action: String, onFix: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
         Text(if (ok) "✓" else "•", color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(end = 8.dp), fontWeight = FontWeight.Bold)
+            modifier = Modifier.padding(end = 8.dp).semantics { contentDescription = if (ok) "Done" else "Not set up" }, fontWeight = FontWeight.Bold)
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         if (!ok) OutlinedButton(onFix) { Text(action) }
     }

@@ -37,6 +37,14 @@ class ReleaseTest {
         assertEquals(r, Release.fromJson(r.toJson()))
     }
 
+    @Test fun rejectsUnsafeReleases() {
+        assertNull(Release.parse(sample.replace("v0.3\",\"name", "9/../../x\",\"name")))
+        assertNull(Release.parse(sample.replace("https://x/Jarvis-0.3.apk", "http://x/Jarvis-0.3.apk")))
+        assertNull(Release.parse(sample.replace("12345", "0")))
+        assertNull(Release.parse(sample.replace("12345", "99999999999")))
+        assertEquals("0.3-1", Release.parse(sample.replace("v0.3\",\"name", "v0.3-1\",\"name"))!!.version)
+    }
+
     @Test fun rejectsUnusableReleases() {
         assertNull(Release.parse(sample.replace("\"draft\":false", "\"draft\":true")))
         assertNull(Release.parse(sample.replace("\"prerelease\":false", "\"prerelease\":true")))

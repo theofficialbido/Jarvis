@@ -17,7 +17,8 @@
         android:maxSdkVersion="32" />
 
     <!-- The assistant APIs of ToDo and BudgetSync are guarded by signature-level permissions. They are declared here too,
-         so install order does not matter. Only apps signed with the same key as Jarvis are granted them. -->
+         so install order does not matter. Only apps signed with the same key as Jarvis are granted them.
+         The names belong to those apps, so the shared last part ("ASSISTANT") that lint warns about has to stay (ignored in lint.xml). -->
     <permission
         android:name="app.todo.permission.ASSISTANT"
         android:label="ToDo assistant access"
@@ -30,6 +31,11 @@
     <uses-permission android:name="app.budgetsync.permission.ASSISTANT" />
 
     <queries>
+        <!-- every app with a launcher icon, so Settings can list and name the apps Jarvis watches -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <package android:name="app.todo" />
         <package android:name="app.budgetsync" />
         <package android:name="com.whatsapp" />

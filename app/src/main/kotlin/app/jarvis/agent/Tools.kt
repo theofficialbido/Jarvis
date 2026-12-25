@@ -3,6 +3,7 @@ package app.jarvis.agent
 import org.json.JSONException
 import org.json.JSONObject
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** AUTO tools run as soon as Claude calls them. CONFIRM tools (sending messages, money, deleting) never run inside the
  *  agent loop: they become a [PendingAction] that only runs when the user taps Confirm or says yes. */
@@ -46,6 +47,16 @@ class PendingAction(
     val id: String = UUID.randomUUID().toString(),
 ) {
     val editableValue: String? get() = tool.editableField?.let { input.optString(it, "") }
+
+    private val claimed = AtomicBoolean(false)
+
+    /** True for the first caller only: one approval runs an action once. */
+    fun claim(): Boolean = claimed.compareAndSet(false, true)
+
+    /** Whether [other] would do exactly the same thing. */
+    fun sameAs(other: PendingAction): Boolean = tool.name == other.tool.name && fields() == other.fields()
+
+    private fun fields() = input.keys().asSequence().associateWith { input.get(it).toString() }
 }
 
 sealed class Dispatch {
@@ -61,13 +72,18 @@ class Dispatcher(tools: List<JarvisTool>) {
 
     suspend fun dispatch(name: String, inputJson: String): Dispatch {
         val tool = byName[name] ?: return Dispatch.Ran("Unknown tool: $name", true)
-        val input = try {
+        val raw = try {
             JSONObject(inputJson)
         } catch (e: JSONException) {
             return Dispatch.Ran("The tool input was not valid JSON.", true)
         }
-        val missing = tool.requiredFields.filter { !input.has(it) || input.isNull(it) || input.optString(it).isBlank() }
+        val missing = tool.requiredFields.filter { !raw.has(it) || raw.isNull(it) || raw.optString(it).isBlank() }
         if (missing.isNotEmpty()) return Dispatch.Ran("Missing required field(s): ${missing.joinToString()}", true)
+        val input = try {
+            ToolArgs.check(tool.schemaJson, raw)
+        } catch (e: ToolError) {
+            return Dispatch.Ran(e.message ?: "The tool input was not valid.", true)
+        }
 
         if (tool.risk == Risk.CONFIRM) {
             val problem = safely { tool.precheck(input) }
@@ -80,6 +96,7 @@ class Dispatcher(tools: List<JarvisTool>) {
 
     /** Runs a pending action after the user approved it. [edited] replaces the editable field, if any. */
     suspend fun execute(action: PendingAction, edited: String? = null): Dispatch.Ran {
+        if (!action.claim()) return Dispatch.Ran("That was already confirmed once.", true)
         val field = action.tool.editableField
         if (field != null && edited != null) action.input.put(field, edited)
         return run(action.tool, action.input)
@@ -106,6 +123,8 @@ class Dispatcher(tools: List<JarvisTool>) {
         const val PENDING_NOTE = "NOT DONE YET: this action needs the user's confirmation. It is now shown to them as a " +
             "card with Confirm and Cancel. In one short sentence, say exactly what will happen and ask them to " +
             "confirm. Do not call this tool again for the same action."
+        const val DUPLICATE_NOTE = "NOT ADDED: exactly the same action is already waiting on a card. If the user really wants it " +
+            "twice, do the second one after they confirmed the first."
     }
 }
 
@@ -152,7 +171,7 @@ object YesNo {
 }
 
 object Lang {
-    private val arabicChar = Regex("[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]")
+    private val arabicChar = Regex("[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-\uFEFF]")
 
     /** True when most letters are Arabic script (so "ok تمام" counts, a stray Arabic name in English doesn't). */
     fun isArabic(text: String): Boolean {

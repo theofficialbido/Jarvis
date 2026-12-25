@@ -70,6 +70,9 @@ android {
 
 kotlin { jvmToolchain(17) }
 
+// The exported database schemas are committed, so every schema change shows up in review and its migration can be checked.
+ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+
 dependencies {
     implementation(libs.anthropic)
     implementation(platform(libs.compose.bom))

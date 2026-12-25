@@ -12,11 +12,12 @@ class InstallReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
                 val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
-                confirm?.let { ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                runCatching { ctx.startActivity(confirm!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    .onFailure { Updater.reportInstall(false, "Android's install screen could not be opened. Try the update again.") }
             }
             PackageInstaller.STATUS_SUCCESS -> Updater.reportInstall(true, null)
             PackageInstaller.STATUS_FAILURE_ABORTED -> Updater.reportInstall(false, "Installation was cancelled.")
-            else -> Updater.reportInstall(false, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))
+            else -> Updater.reportInstall(false, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)?.let { "Android could not install the update: $it" })
         }
     }
 }

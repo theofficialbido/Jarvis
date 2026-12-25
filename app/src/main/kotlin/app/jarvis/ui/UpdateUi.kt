@@ -14,7 +14,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,10 +45,7 @@ fun UpdatesSection(app: JarvisApp) {
     var auto by remember { mutableStateOf(s.autoUpdate) }
     var last by remember { mutableLongStateOf(s.lastUpdateCheck) }
     Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium)
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-        Text("Check for updates automatically", Modifier.weight(1f))
-        Switch(auto, { auto = it; s.autoUpdate = it; UpdateWorker.schedule(app, it) })
-    }
+    SwitchRow("Check for updates automatically", auto) { auto = it; s.autoUpdate = it; UpdateWorker.schedule(app, it) }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
         OutlinedButton({ scope.launch { Updater.check(app); last = s.lastUpdateCheck } }, enabled = state !is UpdateState.Checking) { Text("Check now") }
         Text(
@@ -117,7 +113,8 @@ fun UpdatePrompt(app: JarvisApp) {
         )
         is UpdateState.Installing -> AlertDialog(
             onDismissRequest = {}, title = { Text("Installing ${st.release.version}") },
-            text = { Text("Verified. Confirm the install when Android asks.") }, confirmButton = {},
+            text = { Text("Verified. Confirm the install when Android asks. If nothing appears, close this and update again from Settings.") },
+            confirmButton = { TextButton({ hidden = st.release.version; Updater.dismiss() }) { Text("Close") } },
         )
         is UpdateState.NeedsPermission -> AlertDialog(
             onDismissRequest = { Updater.dismiss() }, title = { Text("Allow installing updates") },
@@ -125,7 +122,7 @@ fun UpdatePrompt(app: JarvisApp) {
             confirmButton = { Button({ Updater.openInstallPermission(ctx); Updater.dismiss() }) { Text("Open settings") } },
             dismissButton = { TextButton({ Updater.dismiss() }) { Text("Cancel") } },
         )
-        is UpdateState.Failed -> if (st.message.startsWith("Update") || st.message.startsWith("The ") || st.message.startsWith("Install")) AlertDialog(
+        is UpdateState.Failed -> if (st.updating) AlertDialog(
             onDismissRequest = { Updater.dismiss() }, title = { Text("Update problem") }, text = { Text(st.message) },
             confirmButton = { TextButton({ Updater.dismiss() }) { Text("OK") } },
         )

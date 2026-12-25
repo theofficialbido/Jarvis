@@ -2,6 +2,7 @@ package app.jarvis.ui
 
 import android.content.Intent
 import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,6 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
@@ -50,18 +53,24 @@ fun InboxScreen(app: JarvisApp, modifier: Modifier, onAsk: (String) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val items by app.db.inbox().openFlow().collectAsState(initial = emptyList())
+    val ranking by TriageWorker.busy.collectAsState()
+    val rankProblem by TriageWorker.problem.collectAsState()
     val tick = rememberResumeTick()
     val hasAccess = remember(tick) { NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName) }
     var showNoise by remember { mutableStateOf(false) }
     val now = System.currentTimeMillis()
     val visible = items.filter { it.snoozeUntil < now }
 
-    LazyColumn(modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+    LazyColumn(modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 88.dp)) { // room for the mic button
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Inbox", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
-                TextButton({ TriageWorker.enqueue(app, immediate = true) }) { Icon(Icons.Default.Refresh, null); Text(" Rank") }
+                TextButton({
+                    if (items.any { it.priority == null }) TriageWorker.rankNow(app)
+                    else Toast.makeText(ctx, "Everything is already ranked", Toast.LENGTH_SHORT).show()
+                }, enabled = !ranking) { Icon(Icons.Default.Refresh, null); Text(if (ranking) " Ranking…" else " Rank") }
             }
+            rankProblem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             Button({ onAsk("Brief me: what needs my attention right now?") }, Modifier.padding(vertical = 8.dp)) {
                 Icon(Icons.AutoMirrored.Filled.PlaylistAddCheck, null); Text("  Brief me")
             }
@@ -113,11 +122,11 @@ private fun InboxCard(item: InboxItem, onAsk: (String) -> Unit, onDone: () -> Un
             Text(item.summary.ifBlank { item.text }, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             if (item.suggestedAction.isNotBlank()) {
                 AssistChip(onClick = { onAsk("${item.suggestedAction} (this is about inbox item ${item.id})") },
-                    label = { Text(item.suggestedAction, maxLines = 2) }, modifier = Modifier.padding(top = 6.dp))
+                    label = { Text(item.suggestedAction) }, modifier = Modifier.padding(top = 6.dp))
             }
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                 TextButton(onDone) { Text("Done") }
-                TextButton(onSnooze) { Text("1 h") }
+                TextButton(onSnooze) { Text("1 h", Modifier.semantics { contentDescription = "Snooze for one hour" }) }
                 TextButton(onDismiss) { Text("Dismiss") }
             }
         }

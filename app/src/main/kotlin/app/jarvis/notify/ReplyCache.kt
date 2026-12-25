@@ -13,15 +13,15 @@ import java.util.concurrent.ConcurrentHashMap
  * actions die with the process, which is fine: a reply only makes sense for a recent message anyway.
  */
 object ReplyCache {
-    class Entry(val pkg: String, val chat: String, val action: Notification.Action, val at: Long)
+    /** [key] is the notification's own key, which stays the same for one chat. Names are not enough: two chats can share one. */
+    class Entry(val key: String, val pkg: String, val chat: String, val action: Notification.Action, val at: Long)
 
     private const val MAX_AGE_MS = 24 * 60 * 60 * 1000L
     private val map = ConcurrentHashMap<String, Entry>()
 
-    fun key(pkg: String, chat: String) = "$pkg|$chat"
-
-    fun put(pkg: String, chat: String, action: Notification.Action) {
-        map[key(pkg, chat)] = Entry(pkg, chat, action, System.currentTimeMillis())
+    fun put(key: String, pkg: String, chat: String, action: Notification.Action, now: Long = System.currentTimeMillis()) {
+        map.values.removeIf { now - it.at >= MAX_AGE_MS }
+        map[key] = Entry(key, pkg, chat, action, now)
     }
 
     fun get(key: String): Entry? = map[key]?.takeIf { System.currentTimeMillis() - it.at < MAX_AGE_MS }
@@ -31,8 +31,7 @@ object ReplyCache {
     fun findByChat(name: String, packages: Set<String>? = null): List<Entry> {
         val n = name.trim().lowercase()
         val live = map.values.filter { System.currentTimeMillis() - it.at < MAX_AGE_MS && (packages == null || it.pkg in packages) }
-        live.filter { it.chat.lowercase() == n }.takeIf { it.isNotEmpty() }?.let { return it }
-        return live.filter { it.chat.lowercase().contains(n) }.sortedByDescending { it.at }
+        return live.filter { it.chat.lowercase() == n }.ifEmpty { live.filter { it.chat.lowercase().contains(n) } }.sortedByDescending { it.at }
     }
 
     fun send(ctx: Context, entry: Entry, message: String) {

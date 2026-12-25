@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -22,7 +23,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import app.jarvis.JarvisApp
@@ -37,7 +40,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val app = application as JarvisApp
-        tab = intent.getIntExtra(EXTRA_TAB, TAB_INBOX)
+        tab = savedInstanceState?.getInt(EXTRA_TAB) ?: intent.getIntExtra(EXTRA_TAB, TAB_INBOX)
 
         // Ask once for everything up front; Settings shows what is still missing.
         val prefs = getSharedPreferences("ui", MODE_PRIVATE)
@@ -49,6 +52,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             JarvisTheme {
                 val resumed = rememberResumeTick()
+                var draft by rememberSaveable { mutableStateOf("") } // here, so it survives switching tabs
                 val hasKey = remember(resumed, tab) { app.settings.apiKey.isNotBlank() }
                 UpdatePrompt(app)
                 Scaffold(
@@ -63,18 +67,23 @@ class MainActivity : ComponentActivity() {
                         if (tab != TAB_SETTINGS && hasKey) FloatingActionButton(onClick = ::openVoice) { Icon(Icons.Default.Mic, "Talk to Jarvis") }
                     },
                 ) { pad ->
-                    val m = Modifier.padding(pad)
+                    val m = Modifier.padding(pad).consumeWindowInsets(pad)
                     when (tab) {
                         TAB_INBOX, TAB_CHAT -> when {
                             !hasKey -> WelcomeScreen(m) { tab = TAB_SETTINGS }
                             tab == TAB_INBOX -> InboxScreen(app, m) { ask -> app.conversation.send(ask); tab = TAB_CHAT }
-                            else -> ChatScreen(app, m, onMic = ::openVoice)
+                            else -> ChatScreen(app, m, draft, { draft = it }, onMic = ::openVoice)
                         }
                         else -> SettingsScreen(app, m, requestPermissions = { askPermissions.launch(RUNTIME_PERMISSIONS) })
                     }
                 }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(EXTRA_TAB, tab)
     }
 
     override fun onNewIntent(intent: Intent) {

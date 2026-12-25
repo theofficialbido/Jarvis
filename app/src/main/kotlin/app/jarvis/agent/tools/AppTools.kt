@@ -1,6 +1,7 @@
 package app.jarvis.agent.tools
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import app.jarvis.JarvisApp
@@ -13,8 +14,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeParseException
 
@@ -29,13 +32,19 @@ object AppApi {
     suspend fun call(ctx: Context, authority: String, method: String, extras: Bundle = Bundle()): String =
         withContext(Dispatchers.IO) {
             val app = if (authority == TODO) "ToDo" else "BudgetSync"
+            val missing = "$app isn't installed, or is an old version without the assistant API. Install its latest build."
+            val refused = "$app refused access. Jarvis and $app must be signed with the same key (install both from the same release)."
+            // The permission stops strangers from calling the app. This stops a stranger from posing as the app.
+            val pm = ctx.packageManager
+            val provider = pm.resolveContentProvider(authority, 0) ?: throw ToolError(missing)
+            if (pm.checkSignatures(ctx.packageName, provider.packageName) != PackageManager.SIGNATURE_MATCH) throw ToolError(refused)
             val res = try {
                 ctx.contentResolver.call(Uri.parse("content://$authority"), method, null, extras)
             } catch (e: SecurityException) {
-                throw ToolError("$app refused access. Jarvis and $app must be signed with the same key (install both from the same release).")
+                throw ToolError(refused)
             } catch (e: IllegalArgumentException) {
                 null
-            } ?: throw ToolError("$app isn't installed, or is an old version without the assistant API. Install its latest build.")
+            } ?: throw ToolError(missing)
             if (!res.getBoolean("ok")) throw ToolError(res.getString("error") ?: "$app reported an error.")
             res.getString("json") ?: "{}"
         }
@@ -48,8 +57,12 @@ object AppApi {
     }
 }
 
+/** Years outside this are a slip, not a plan. */
+internal val YEARS = 1900..2100
+
+/** A day. A time after it is ignored. */
 internal fun parseDate(s: String, field: String): LocalDate = try {
-    LocalDate.parse(s.trim().take(10))
+    LocalDate.parse(s.trim().substringBefore('T')).also { if (it.year !in YEARS) throw ToolError("$field is too far away.") }
 } catch (e: DateTimeParseException) {
     throw ToolError("$field must be a date like 2026-11-03.")
 }
@@ -121,9 +134,15 @@ class BudgetSummary(private val ctx: Context) : JarvisTool(
     override val label = "Checking your budget"
     override suspend fun run(input: JSONObject): String {
         val b = Bundle()
-        input.optString("month").takeIf { it.isNotBlank() }?.let { b.putString("month", it.trim()) }
+        input.optString("month").takeIf { it.isNotBlank() }?.let { b.putString("month", parseMonth(it)) }
         return AppApi.call(ctx, AppApi.BUDGET, "monthSummary", b)
     }
+}
+
+internal fun parseMonth(s: String): String = try {
+    YearMonth.parse(s.trim()).toString()
+} catch (e: DateTimeParseException) {
+    throw ToolError("month must look like 2026-11.")
 }
 
 class BudgetRecent(private val ctx: Context) : JarvisTool(
@@ -133,7 +152,7 @@ class BudgetRecent(private val ctx: Context) : JarvisTool(
 ) {
     override val label = "Checking your budget"
     override suspend fun run(input: JSONObject): String =
-        AppApi.call(ctx, AppApi.BUDGET, "recentExpenses", Bundle().apply { putInt("n", input.optInt("count", 10)) })
+        AppApi.call(ctx, AppApi.BUDGET, "recentExpenses", Bundle().apply { putInt("n", input.optInt("count", 10).coerceIn(1, 100)) })
 }
 
 class BudgetCategories(private val ctx: Context) : JarvisTool(
@@ -160,9 +179,8 @@ class BudgetAddExpense(private val ctx: Context) : JarvisTool(
     override val editableField = "description"
 
     override suspend fun precheck(input: JSONObject): String? {
-        val amount = input.optDouble("amount", Double.NaN)
-        if (amount.isNaN() || amount <= 0) return "amount must be a positive number."
-        input.optString("date").takeIf { it.isNotBlank() }?.let { parseDate(it, "date") }
+        amountProblem(input.optDouble("amount", Double.NaN))?.let { return it }
+        input.optString("date").takeIf { it.isNotBlank() }?.let { input.put("date", parseDate(it, "date").toString()) }
         val cats = JSONArray(AppApi.call(ctx, AppApi.BUDGET, "listCategories"))
         val names = List(cats.length()) { cats.getJSONObject(it).getString("name") }
         val match = names.firstOrNull { it.equals(input.getString("category").trim(), ignoreCase = true) }
@@ -186,6 +204,18 @@ class BudgetAddExpense(private val ctx: Context) : JarvisTool(
         }
         AppApi.call(ctx, AppApi.BUDGET, "addExpense", b)
         return "Logged %.2f under %s.".format(input.getDouble("amount"), input.getString("category"))
+    }
+
+    companion object {
+        private const val MAX_AMOUNT = 10_000_000.0
+
+        /** Why [amount] can't be logged, or null. The card shows two decimals, so nothing finer may be sent. */
+        internal fun amountProblem(amount: Double): String? = when {
+            amount.isNaN() || amount <= 0 -> "amount must be a positive number."
+            amount > MAX_AMOUNT -> "amount is too large."
+            BigDecimal(amount.toString()).stripTrailingZeros().scale() > 2 -> "amount can have at most two decimals."
+            else -> null
+        }
     }
 }
 
@@ -234,11 +264,12 @@ class InboxUpdate(private val app: JarvisApp) : JarvisTool(
     override val label = "Updating your inbox"
     override suspend fun run(input: JSONObject): String {
         val id = input.getLong("id")
+        val status = input.optString("status").takeIf { it.isNotBlank() }
+        val snooze = if (input.has("snooze_minutes")) checkMinutes(input.getLong("snooze_minutes"), "snooze_minutes") else null
+        if (status == null && snooze == null) throw ToolError("Give either status or snooze_minutes.")
         app.db.inbox().byId(id) ?: throw ToolError("No inbox item $id.")
-        if (input.has("snooze_minutes")) {
-            app.db.inbox().snooze(id, System.currentTimeMillis() + input.getLong("snooze_minutes") * 60_000)
-        }
-        input.optString("status").takeIf { it.isNotBlank() }?.let { app.db.inbox().setStatus(id, it) }
+        if (snooze != null) app.db.inbox().snooze(id, System.currentTimeMillis() + snooze * 60_000)
+        if (status != null) app.db.inbox().setStatus(id, status)
         return "Updated."
     }
 }

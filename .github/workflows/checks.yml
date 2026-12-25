@@ -1,0 +1,42 @@
+# Runs on every pull request and on every push to main. Needs no secrets: without a release key the release build is signed
+# with the runner's throwaway debug key, which only proves that it builds. Actions are pinned to commit SHAs.
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - name: Unit tests, Android lint and release build
+        run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease --continue --console=plain
+      - name: Database schema is committed
+        run: test -z "$(git status --porcelain app/schemas)" || { git status --porcelain app/schemas; echo "Commit the exported schema."; exit 1; }
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports
+          path: app/build/reports/
+          retention-days: 7

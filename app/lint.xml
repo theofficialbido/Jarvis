@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- app.todo.permission.ASSISTANT and app.budgetsync.permission.ASSISTANT are the real names used by those apps. Lint checks
+         the merged manifest here, so a tools:ignore on the element has no effect. -->
+    <issue id="UniquePermission">
+        <ignore path="src/main/AndroidManifest.xml" />
+    </issue>
+</lint>

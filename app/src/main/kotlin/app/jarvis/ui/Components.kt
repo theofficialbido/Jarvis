@@ -66,9 +66,9 @@ fun ChatBubble(entry: ChatEntry) {
 
 /** A risky action waiting for approval: what will happen, an editable text (the message, say), Confirm / Cancel. */
 @Composable
-fun PendingCard(action: PendingAction, onConfirm: (edited: String?) -> Unit, onCancel: () -> Unit) {
-    var editing by remember(action.id) { mutableStateOf(false) }
-    var text by remember(action.id) { mutableStateOf(action.editableValue ?: "") }
+fun PendingCard(action: PendingAction, draft: String?, onEdit: (String) -> Unit, onConfirm: (edited: String?) -> Unit, onCancel: () -> Unit) {
+    var editing by remember(action.id) { mutableStateOf(draft != null) }
+    var text by remember(action.id) { mutableStateOf(draft ?: action.editableValue ?: "") }
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -77,7 +77,7 @@ fun PendingCard(action: PendingAction, onConfirm: (edited: String?) -> Unit, onC
             Text("Needs your OK", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             Text(action.summary, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 4.dp))
             if (editing) {
-                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Edit") })
+                OutlinedTextField(text, { text = it; onEdit(it) }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Edit") })
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = { onConfirm(if (editing) text else null) }) { Text("Confirm") }

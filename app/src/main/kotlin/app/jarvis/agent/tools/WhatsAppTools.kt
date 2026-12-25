@@ -19,7 +19,7 @@ private val WHATSAPP = setOf("com.whatsapp", "com.whatsapp.w4b")
 
 class WhatsAppReply(private val app: JarvisApp) : JarvisTool(
     "whatsapp_reply",
-    "Reply in an existing WhatsApp chat, through its notification's reply box. Only works for chats with a recent notification (inbox_query canReply). Needs the user's confirmation.",
+    "Reply in an existing chat, through its notification's reply box: a WhatsApp chat by name, or a chat in any messaging app by inbox_id. Only works for chats with a recent notification (inbox_query canReply). Needs the user's confirmation.",
     """{"type":"object","properties":{
         "chat":{"type":"string","description":"Chat name as shown in the notification (person or group)"},
         "inbox_id":{"type":"integer","description":"Alternatively, the inbox item id to reply to"},
@@ -33,22 +33,28 @@ class WhatsAppReply(private val app: JarvisApp) : JarvisTool(
         val entry = if (input.has("inbox_id")) {
             val item = app.db.inbox().byId(input.getLong("inbox_id")) ?: return "No inbox item ${input.getLong("inbox_id")}."
             item.conversationKey?.let { ReplyCache.get(it) }
-                ?: return "That notification can't be replied to any more. Use whatsapp_send_new instead."
+                ?: return "That notification can't be replied to any more." + (if (item.pkg in WHATSAPP) " Use whatsapp_send_new instead." else "")
         } else {
             val chat = input.optString("chat").takeIf { it.isNotBlank() } ?: return "Give either chat or inbox_id."
             val matches = ReplyCache.findByChat(chat, WHATSAPP)
             when {
                 matches.isEmpty() -> return "No recent WhatsApp notification from \"$chat\", so I can't reply in that chat. Use whatsapp_send_new instead."
                 matches.map { it.chat }.distinct().size > 1 -> return "Several chats match \"$chat\": ${matches.map { it.chat }.distinct().joinToString()}. Ask the user which one."
+                matches.size > 1 -> return "${matches.size} different chats are called \"${matches.first().chat}\". Find the right message with inbox_query, or ask the user, and reply with its inbox_id."
                 else -> matches.first()
             }
         }
-        input.put("_key", ReplyCache.key(entry.pkg, entry.chat))
-        input.put("_chat", entry.chat)
+        input.put("_key", entry.key).put("_chat", entry.chat).put("_app", appLabel(entry.pkg))
         return null
     }
 
-    override fun describe(input: JSONObject) = "Reply to ${input.optString("_chat")} on WhatsApp: \"${input.getString("message")}\""
+    private fun appLabel(pkg: String): String = when (pkg) {
+        "com.whatsapp" -> "WhatsApp"
+        "com.whatsapp.w4b" -> "WhatsApp Business"
+        else -> runCatching { app.packageManager.run { getApplicationLabel(getApplicationInfo(pkg, 0)).toString() } }.getOrDefault(pkg)
+    }
+
+    override fun describe(input: JSONObject) = "Reply to ${input.optString("_chat")} on ${input.optString("_app")}: \"${input.getString("message")}\""
 
     override suspend fun run(input: JSONObject): String {
         val key = input.getString("_key")
@@ -77,7 +83,9 @@ class WhatsAppSendNew(private val app: JarvisApp) : JarvisTool(
         if (whatsappPackage(app) == null) return@withContext "WhatsApp isn't installed."
         val phone = input.optString("phone").takeIf { it.isNotBlank() }
         if (phone != null) {
-            input.put("_phone", digits(phone)); input.put("_name", phone)
+            val digits = phoneDigits(phone)
+                ?: return@withContext "phone must be a number in international format, like +447700900123."
+            input.put("_phone", digits); input.put("_name", "+$digits") // the card shows the number that is really opened
             return@withContext null
         }
         val name = input.optString("contact").takeIf { it.isNotBlank() } ?: return@withContext "Give either contact or phone."
@@ -91,7 +99,8 @@ class WhatsAppSendNew(private val app: JarvisApp) : JarvisTool(
                 "Several contacts match \"$name\": ${names.take(6).joinToString()}. Ask the user which one."
             else -> {
                 val best = found.firstOrNull { it.first.equals(name, ignoreCase = true) } ?: found.first()
-                input.put("_name", best.first); input.put("_phone", digits(best.second))
+                val digits = phoneDigits(best.second) ?: return@withContext "The number saved for ${best.first} can't be used with WhatsApp."
+                input.put("_name", best.first); input.put("_phone", digits)
                 if (!best.second.trim().startsWith("+") && !best.second.trim().startsWith("00"))
                     input.put("_note", "The saved number has no country code, so WhatsApp may not find it.")
                 null
@@ -126,8 +135,14 @@ class WhatsAppSendNew(private val app: JarvisApp) : JarvisTool(
             .sortedBy { if (it.third == ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE) 0 else 1 }
             .map { it.first to it.second }
     }
+}
 
-    private fun digits(s: String) = s.trim().removePrefix("00").filter { it.isDigit() }
+/** The digits of a phone number as WhatsApp's link wants them, or null when [s] is not one. */
+internal fun phoneDigits(s: String): String? {
+    // address books add spaces, brackets and invisible direction marks
+    val t = s.filterNot { it.isWhitespace() || it in "()-./" || it.category == CharCategory.FORMAT }.removePrefix("+")
+    if (t.isEmpty() || !t.all { it.isDigit() }) return null
+    return t.map { it.digitToInt() }.joinToString("").removePrefix("00").takeIf { it.length in 7..15 }
 }
 
 private fun whatsappPackage(ctx: Context): String? = WHATSAPP.firstOrNull {

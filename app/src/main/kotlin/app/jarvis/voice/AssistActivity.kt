@@ -2,7 +2,10 @@ package app.jarvis.voice
 
 import android.Manifest
 import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -51,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +63,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -90,6 +95,11 @@ class AssistActivity : ComponentActivity() {
     private var hint by mutableStateOf<String?>(null)
     private var arabic by mutableStateOf(false)
     private var lastActivity = System.currentTimeMillis()
+    /** [locked], as state the sheet can draw from. */
+    private var lockedView by mutableStateOf(true)
+    private val unlockReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) { lockedView = locked }
+    }
 
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startListening() else hint = "Jarvis needs microphone access to hear you. You can still type."
@@ -104,6 +114,8 @@ class AssistActivity : ComponentActivity() {
             onError = { msg -> listening = false; partial = ""; hint = msg },
             onLevel = { level = it },
         )
+        lockedView = locked
+        ContextCompat.registerReceiver(this, unlockReceiver, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED)
         speaker = Speaker(this) { msg -> runOnUiThread { hint = msg } }
         arabic = app.settings.voiceLanguage == JarvisSettings.LANG_AR
 
@@ -122,11 +134,22 @@ class AssistActivity : ComponentActivity() {
         }
 
         setContent { JarvisTheme { Sheet() } }
-        if (savedInstanceState == null) listen()
+        if (savedInstanceState?.getBoolean(STATE_LISTENING) != false) listen()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_LISTENING, listening) // turning the phone restarts the recording
+    }
+
+    override fun onResume() {
+        super.onResume()
+        lockedView = locked
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        lockedView = locked
         listen() // pressed the shortcut again while open
     }
 
@@ -137,6 +160,7 @@ class AssistActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        unregisterReceiver(unlockReceiver)
         listener.destroy()
         speaker.shutdown()
         super.onDestroy()
@@ -163,6 +187,13 @@ class AssistActivity : ComponentActivity() {
         listening = false
     }
 
+    /** The user chose to type or tap instead: whatever the mic heard must not be sent as well. */
+    private fun cancelListening() {
+        listener.cancel()
+        listening = false
+        partial = ""
+    }
+
     private val locked get() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
     /** Runs [block] now, or after the user unlocks the phone. */
@@ -170,7 +201,7 @@ class AssistActivity : ComponentActivity() {
         if (!locked) return block()
         hint = "Unlock to continue"
         getSystemService(KeyguardManager::class.java).requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
-            override fun onDismissSucceeded() { hint = null; block() }
+            override fun onDismissSucceeded() { hint = null; lockedView = false; block() }
             override fun onDismissCancelled() { hint = "Unlock your phone so Jarvis can help." }
             override fun onDismissError() { hint = "Unlock your phone so Jarvis can help." }
         })
@@ -181,8 +212,14 @@ class AssistActivity : ComponentActivity() {
         whenUnlocked { app.conversation.send(text) }
     }
 
+    private fun submitTyped(text: String) {
+        cancelListening()
+        submit(text)
+    }
+
     private fun onReply(reply: String) {
         touch()
+        if (locked) return // shown once unlocked, never read out on the lock screen
         val followUp = reply.trim().endsWith("?") || app.conversation.pending.value.isNotEmpty()
         if (app.settings.speakReplies) {
             speaker.speak(reply) { runOnUiThread { if (followUp && !isFinishing) listen() } }
@@ -194,7 +231,7 @@ class AssistActivity : ComponentActivity() {
         val entries by app.conversation.entries.collectAsState()
         val pending by app.conversation.pending.collectAsState()
         val status by app.conversation.status.collectAsState()
-        var typed by remember { mutableStateOf("") }
+        var typed by rememberSaveable { mutableStateOf("") }
         val scroll = rememberScrollState()
         LaunchedEffect(entries.size, pending.size, partial) { scroll.animateScrollTo(scroll.maxValue) }
 
@@ -228,7 +265,7 @@ class AssistActivity : ComponentActivity() {
                             onClick = {
                                 arabic = !arabic
                                 app.settings.voiceLanguage = if (arabic) JarvisSettings.LANG_AR else JarvisSettings.LANG_EN
-                                if (listening) { listener.stop(); listening = false; listen() }
+                                if (listening) { cancelListening(); listen() }
                             },
                             label = { Text(if (arabic) "عربي" else "EN") },
                         )
@@ -239,16 +276,22 @@ class AssistActivity : ComponentActivity() {
                         IconButton(onClick = { finish() }) { Icon(Icons.Default.Close, "Close") }
                     }
 
-                    Column(Modifier.heightIn(max = 380.dp).verticalScroll(scroll)) {
-                        entries.takeLast(6).forEach { ChatBubble(it) }
+                    // weight: the header and the input row get their space first
+                    Column(Modifier.weight(1f, fill = false).heightIn(max = 380.dp).verticalScroll(scroll)) {
+                        if (!lockedView) entries.takeLast(6).forEach { ChatBubble(it) }
+                        else if (entries.isNotEmpty() || pending.isNotEmpty()) {
+                            Text("Unlock to see your conversation.", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 8.dp))
+                        }
                         if (partial.isNotBlank()) {
                             Text(partial, fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
                         }
-                        pending.forEach { a ->
-                            PendingCard(a,
-                                onConfirm = { edited -> touch(); whenUnlocked { app.conversation.confirm(a.id, edited) } },
-                                onCancel = { touch(); app.conversation.cancel(a.id) })
+                        if (!lockedView) pending.forEach { a ->
+                            PendingCard(a, app.conversation.draft(a.id),
+                                onEdit = { touch(); if (listening) cancelListening(); app.conversation.edit(a.id, it) },
+                                onConfirm = { edited -> touch(); cancelListening(); whenUnlocked { app.conversation.confirm(a.id, edited) } },
+                                onCancel = { touch(); cancelListening(); whenUnlocked { app.conversation.cancel(a.id) } })
                         }
                         if (entries.isEmpty() && partial.isBlank() && !listening && hint == null) {
                             Text("Tap the mic and ask me anything: plans, reminders, your inbox, your budget.",
@@ -263,11 +306,11 @@ class AssistActivity : ComponentActivity() {
                     Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
-                            typed, { typed = it; touch() }, Modifier.weight(1f),
+                            typed, { typed = it; touch(); if (listening) cancelListening() }, Modifier.weight(1f),
                             placeholder = { Text(if (arabic) "أو اكتب…" else "Or type…") }, singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(onSend = { if (typed.isNotBlank()) { submit(typed); typed = "" } }),
-                            trailingIcon = if (typed.isNotBlank()) { { IconButton({ submit(typed); typed = "" }) { Icon(Icons.AutoMirrored.Filled.Send, "Send") } } } else null,
+                            keyboardActions = KeyboardActions(onSend = { if (typed.isNotBlank()) { submitTyped(typed); typed = "" } }),
+                            trailingIcon = if (typed.isNotBlank()) { { IconButton({ submitTyped(typed); typed = "" }) { Icon(Icons.AutoMirrored.Filled.Send, "Send") } } } else null,
                         )
                         MicButton(listening, level) { if (listening) stopListening() else listen() }
                     }
@@ -278,6 +321,7 @@ class AssistActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_LISTEN = "app.jarvis.LISTEN"
+        private const val STATE_LISTENING = "listening"
         private const val IDLE_CLOSE_MS = 60_000L
     }
 }

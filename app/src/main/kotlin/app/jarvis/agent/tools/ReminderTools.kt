@@ -4,10 +4,28 @@ import app.jarvis.JarvisApp
 import app.jarvis.agent.JarvisTool
 import app.jarvis.agent.ToolError
 import app.jarvis.data.Reminder
+import app.jarvis.notify.Notifs
 import app.jarvis.reminders.ReminderScheduler
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.ZoneId
+
+private const val MAX_MINUTES = 5 * 366 * 24 * 60L
+
+/** [n] when it is a sensible number of minutes from now: at least one, at most about five years. */
+internal fun checkMinutes(n: Long, field: String): Long =
+    if (n in 1..MAX_MINUTES) n else throw ToolError("$field must be between 1 and $MAX_MINUTES.")
+
+/** When a reminder asked for at [now] should fire. */
+internal fun reminderTime(input: JSONObject, now: Long, zone: ZoneId): Long {
+    val at = when {
+        input.has("in_minutes") -> now + checkMinutes(input.getLong("in_minutes"), "in_minutes") * 60_000
+        input.optString("at").isNotBlank() -> parseDateTime(input.getString("at"), "at").atZone(zone).toInstant().toEpochMilli()
+        else -> throw ToolError("Give either 'at' or 'in_minutes'.")
+    }
+    if (at <= now) throw ToolError("That time has already passed.")
+    return at
+}
 
 class ReminderSet(private val app: JarvisApp) : JarvisTool(
     "reminder_set",
@@ -20,18 +38,15 @@ class ReminderSet(private val app: JarvisApp) : JarvisTool(
     override val label = "Setting a reminder"
     override suspend fun run(input: JSONObject): String {
         val now = System.currentTimeMillis()
-        val at = when {
-            input.has("in_minutes") -> now + input.getLong("in_minutes").coerceAtLeast(1) * 60_000
-            input.optString("at").isNotBlank() ->
-                parseDateTime(input.getString("at"), "at").atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            else -> throw ToolError("Give either 'at' or 'in_minutes'.")
-        }
-        if (at <= now) throw ToolError("That time has already passed.")
+        val at = reminderTime(input, now, ZoneId.systemDefault())
         val r = Reminder(text = input.getString("text").trim(), at = at)
         val id = app.db.reminders().insert(r)
         val exact = ReminderScheduler.schedule(app, r.copy(id = id))
         return JSONObject().put("id", id).put("at", PhoneCalendar.localString(at))
-            .apply { if (!exact) put("note", "Exact alarms are off for Jarvis, so it may fire a few minutes late.") }
+            .apply {
+                if (!Notifs.allowed(app)) put("note", "Saved, but notifications are off for Jarvis, so it will not pop up until the user allows them in the phone's settings. Tell the user.")
+                else if (!exact) put("note", "Exact alarms are off for Jarvis, so it may fire a few minutes late.")
+            }
             .toString()
     }
 }
