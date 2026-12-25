@@ -1,6 +1,7 @@
 package app.jarvis.agent.tools
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import app.jarvis.JarvisApp
@@ -31,13 +32,19 @@ object AppApi {
     suspend fun call(ctx: Context, authority: String, method: String, extras: Bundle = Bundle()): String =
         withContext(Dispatchers.IO) {
             val app = if (authority == TODO) "ToDo" else "BudgetSync"
+            val missing = "$app isn't installed, or is an old version without the assistant API. Install its latest build."
+            val refused = "$app refused access. Jarvis and $app must be signed with the same key (install both from the same release)."
+            // The permission stops strangers from calling the app. This stops a stranger from posing as the app.
+            val pm = ctx.packageManager
+            val provider = pm.resolveContentProvider(authority, 0) ?: throw ToolError(missing)
+            if (pm.checkSignatures(ctx.packageName, provider.packageName) != PackageManager.SIGNATURE_MATCH) throw ToolError(refused)
             val res = try {
                 ctx.contentResolver.call(Uri.parse("content://$authority"), method, null, extras)
             } catch (e: SecurityException) {
-                throw ToolError("$app refused access. Jarvis and $app must be signed with the same key (install both from the same release).")
+                throw ToolError(refused)
             } catch (e: IllegalArgumentException) {
                 null
-            } ?: throw ToolError("$app isn't installed, or is an old version without the assistant API. Install its latest build.")
+            } ?: throw ToolError(missing)
             if (!res.getBoolean("ok")) throw ToolError(res.getString("error") ?: "$app reported an error.")
             res.getString("json") ?: "{}"
         }
