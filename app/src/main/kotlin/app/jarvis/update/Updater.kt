@@ -16,9 +16,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** What the Settings screen and the update prompt show. */
 sealed interface UpdateState {
@@ -40,6 +43,9 @@ object Updater {
 
     private const val API = "https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases/latest"
 
+    /** Set while an update is downloaded and handed to Android, so a second tap or a background check can't get in between. */
+    private val updating = AtomicBoolean(false)
+
     /** Loads a previously found update, if it is still newer and not skipped, so the prompt shows after a restart. */
     fun restore(app: JarvisApp) {
         if (_state.value != UpdateState.Idle) return
@@ -50,13 +56,14 @@ object Updater {
 
     /** Fetches the latest release. [notify] posts a notification the first time a version is seen (background checks). */
     suspend fun check(app: JarvisApp, notify: Boolean = false): UpdateState = withContext(Dispatchers.IO) {
+        if (updating.get()) return@withContext _state.value
         _state.value = UpdateState.Checking
         val result: UpdateState = try {
             val c = open(API).apply { setRequestProperty("Accept", "application/vnd.github+json") }
             try {
                 when (c.responseCode) {
                     200 -> {
-                        val release = Release.parse(c.inputStream.bufferedReader().use { it.readText() })
+                        val release = Release.parse(readLimited(c.inputStream))
                         app.settings.lastUpdateCheck = System.currentTimeMillis()
                         if (release != null && Versions.isNewer(release.version, BuildConfig.VERSION_NAME)) {
                             val isNew = app.settings.availableUpdate?.let { Release.fromJson(it)?.version } != release.version
@@ -76,7 +83,7 @@ object Updater {
         } catch (e: Exception) {
             UpdateState.Failed("Could not reach GitHub. Check your connection.")
         }
-        _state.value = result
+        if (!updating.get()) _state.value = result
         result
     }
 
@@ -86,7 +93,8 @@ object Updater {
             _state.value = UpdateState.NeedsPermission(r)
             return@withContext
         }
-        val file = File(app.cacheDir, "update/jarvis-${r.version}.apk")
+        if (!updating.compareAndSet(false, true)) return@withContext
+        val file = File(app.cacheDir, "update/jarvis.apk")
         try {
             file.parentFile!!.apply { listFiles()?.forEach { it.delete() }; mkdirs() }
             _state.value = UpdateState.Downloading(r, 0, r.apkSize)
@@ -97,6 +105,8 @@ object Updater {
         } catch (e: Exception) {
             file.delete()
             _state.value = UpdateState.Failed("Update failed: ${e.message ?: "download error"}", updating = true)
+        } finally {
+            updating.set(false)
         }
     }
 
@@ -127,9 +137,23 @@ object Updater {
         setRequestProperty("User-Agent", "Jarvis-Android/${BuildConfig.VERSION_NAME}")
     }
 
+    /** The text of an answer from GitHub, which is a few kilobytes; anything over a megabyte is refused. */
+    private fun readLimited(input: InputStream): String = input.use {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        while (true) {
+            val n = it.read(buf)
+            if (n < 0) break
+            out.write(buf, 0, n)
+            if (out.size() > 1024 * 1024) error("answer too large")
+        }
+        out.toString("UTF-8")
+    }
+
     private fun download(r: Release, out: File) {
         // GitHub redirects release assets to another host (https to https); follow by hand so headers stay simple.
         var url = r.apkUrl
+        if (!url.startsWith("https://")) error("insecure address")
         var conn: HttpURLConnection? = null
         for (hop in 0..6) {
             val c = open(url).apply { instanceFollowRedirects = false }
@@ -154,6 +178,7 @@ object Updater {
                         val n = input.read(buf)
                         if (n < 0) break
                         o.write(buf, 0, n); done += n
+                        if (done > (if (r.apkSize > 0) r.apkSize else Release.MAX_APK)) error("the file is larger than expected")
                         if (done - lastPublished > 256 * 1024) { lastPublished = done; _state.value = UpdateState.Downloading(r, done, total) }
                     }
                 }
