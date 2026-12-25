@@ -3,6 +3,7 @@ package app.jarvis.agent
 import org.json.JSONException
 import org.json.JSONObject
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** AUTO tools run as soon as Claude calls them. CONFIRM tools (sending messages, money, deleting) never run inside the
  *  agent loop: they become a [PendingAction] that only runs when the user taps Confirm or says yes. */
@@ -46,6 +47,16 @@ class PendingAction(
     val id: String = UUID.randomUUID().toString(),
 ) {
     val editableValue: String? get() = tool.editableField?.let { input.optString(it, "") }
+
+    private val claimed = AtomicBoolean(false)
+
+    /** True for the first caller only: one approval runs an action once. */
+    fun claim(): Boolean = claimed.compareAndSet(false, true)
+
+    /** Whether [other] would do exactly the same thing. */
+    fun sameAs(other: PendingAction): Boolean = tool.name == other.tool.name && fields() == other.fields()
+
+    private fun fields() = input.keys().asSequence().associateWith { input.get(it).toString() }
 }
 
 sealed class Dispatch {
@@ -85,6 +96,7 @@ class Dispatcher(tools: List<JarvisTool>) {
 
     /** Runs a pending action after the user approved it. [edited] replaces the editable field, if any. */
     suspend fun execute(action: PendingAction, edited: String? = null): Dispatch.Ran {
+        if (!action.claim()) return Dispatch.Ran("That was already confirmed once.", true)
         val field = action.tool.editableField
         if (field != null && edited != null) action.input.put(field, edited)
         return run(action.tool, action.input)
@@ -111,6 +123,8 @@ class Dispatcher(tools: List<JarvisTool>) {
         const val PENDING_NOTE = "NOT DONE YET: this action needs the user's confirmation. It is now shown to them as a " +
             "card with Confirm and Cancel. In one short sentence, say exactly what will happen and ask them to " +
             "confirm. Do not call this tool again for the same action."
+        const val DUPLICATE_NOTE = "NOT ADDED: exactly the same action is already waiting on a card. If the user really wants it " +
+            "twice, do the second one after they confirmed the first."
     }
 }
 

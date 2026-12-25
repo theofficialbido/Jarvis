@@ -260,15 +260,24 @@ class CalendarDelete(private val ctx: Context) : JarvisTool(
     override suspend fun precheck(input: JSONObject): String? = withContext(Dispatchers.IO) {
         PhoneCalendar.requirePermission(ctx, write = true)
         val id = input.getLong("event_id")
-        val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id)
-        ctx.contentResolver.query(uri, arrayOf(CalendarContract.Events.TITLE, CalendarContract.Events.DTSTART, CalendarContract.Events.ALL_DAY, CalendarContract.Events.RRULE, CalendarContract.Events.RDATE), null, null, null)?.use { c ->
-            if (!c.moveToFirst()) return@withContext "No event $id."
-            input.put("_title", c.getString(0) ?: "(no title)")
-            input.put("_when", if (c.getInt(2) == 1) Instant.ofEpochMilli(c.getLong(1)).atZone(ZoneOffset.UTC).toLocalDate().toString()
-                else PhoneCalendar.localString(c.getLong(1)))
-            input.put("_series", !c.getString(3).isNullOrBlank() || !c.getString(4).isNullOrBlank())
-        } ?: return@withContext "No event $id."
+        val e = find(id) ?: return@withContext "No event $id."
+        input.put("_title", e.title).put("_when", e.time).put("_series", e.series)
         null
+    }
+
+    private data class Found(val title: String, val time: String, val series: Boolean)
+
+    private fun find(id: Long): Found? {
+        val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id)
+        val proj = arrayOf(CalendarContract.Events.TITLE, CalendarContract.Events.DTSTART, CalendarContract.Events.ALL_DAY, CalendarContract.Events.RRULE, CalendarContract.Events.RDATE)
+        return ctx.contentResolver.query(uri, proj, null, null, null)?.use { c ->
+            if (!c.moveToFirst()) return null
+            Found(
+                c.getString(0) ?: "(no title)",
+                if (c.getInt(2) == 1) Instant.ofEpochMilli(c.getLong(1)).atZone(ZoneOffset.UTC).toLocalDate().toString() else PhoneCalendar.localString(c.getLong(1)),
+                !c.getString(3).isNullOrBlank() || !c.getString(4).isNullOrBlank(),
+            )
+        }
     }
 
     override fun describe(input: JSONObject) =
@@ -276,7 +285,12 @@ class CalendarDelete(private val ctx: Context) : JarvisTool(
         else "Delete \"${input.optString("_title")}\" (${input.optString("_when").replace('T', ' ')}) from your calendar"
 
     override suspend fun run(input: JSONObject): String = withContext(Dispatchers.IO) {
-        val n = ctx.contentResolver.delete(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, input.getLong("event_id")), null, null)
+        val id = input.getLong("event_id")
+        val e = find(id) ?: throw ToolError("That event was already gone.")
+        // a calendar sync may have changed it while the card waited: only what the card said is approved
+        if (e != Found(input.optString("_title"), input.optString("_when"), input.optBoolean("_series")))
+            throw ToolError("That event changed since you were asked, so I left it alone. Ask me again.")
+        val n = ctx.contentResolver.delete(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id), null, null)
         if (n == 0) throw ToolError("That event was already gone.")
         "Deleted \"${input.optString("_title")}\"."
     }

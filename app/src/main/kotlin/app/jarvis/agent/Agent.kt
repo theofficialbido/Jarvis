@@ -94,7 +94,7 @@ class Agent(private val app: JarvisApp, private val tools: List<JarvisTool>) {
                             val input = jsonMapper().writeValueAsString(call._input())
                             val (content, isError) = when (val d = dispatcher.dispatch(call.name(), input)) {
                                 is Dispatch.Ran -> d.result to d.isError
-                                is Dispatch.Pending -> {
+                                is Dispatch.Pending -> if (pending.any { it.sameAs(d.action) }) Dispatcher.DUPLICATE_NOTE to true else {
                                     pending += d.action
                                     Dispatcher.PENDING_NOTE to false
                                 }

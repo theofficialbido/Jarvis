@@ -94,7 +94,7 @@ class Conversation(private val app: JarvisApp) {
                 val kept = turn.history !== history // a refused message is dropped, with the notes it carried
                 history = turn.history
                 if (kept) notes.subList(0, sent.size).clear() // a card confirmed meanwhile is told next time
-                _pending.update { it + turn.pending }
+                _pending.update { mergeCards(it, turn.pending, drafts.keys) }
                 latestCards = turn.pending.map { it.id }.toSet()
                 reply(turn.error?.let { "I started on that, then hit a problem. ${errorText(it)}" } ?: turn.text)
             } catch (e: Exception) {
@@ -157,6 +157,10 @@ class Conversation(private val app: JarvisApp) {
         /** The cards a bare "yes" approves: those of the latest turn, or null when they waited too long to still be meant. */
         internal fun cardsForYes(pending: List<PendingAction>, latest: Set<String>, idleMs: Long): List<PendingAction>? =
             if (idleMs > IDLE_RESET_MS) null else pending.filter { it.id in latest }
+
+        /** [old] and [new] cards together. A new card replaces an old one for the same action, unless that one was [edited]. */
+        internal fun mergeCards(old: List<PendingAction>, new: List<PendingAction>, edited: Set<String>): List<PendingAction> =
+            old.filter { o -> o.id in edited || new.none { it.sameAs(o) } } + new
 
         /** What went wrong with a request to Claude, in words for the user. */
         internal fun errorText(e: Exception): String = when (e) {

@@ -23,4 +23,18 @@ class CardsForYesTest {
     @Test
     fun yesAfterTheIdleTimeApprovesNothing() =
         assertNull(Conversation.cardsForYes(listOf(old), setOf("old"), Conversation.IDLE_RESET_MS + 1))
+
+    private fun card(id: String, text: String) = PendingAction(tool, JSONObject().put("text", text), text, id)
+
+    @Test
+    fun aRepeatedRequestLeavesOneCard() {
+        val first = card("1", "Pay 5"); val other = card("2", "Pay 6"); val again = card("3", "Pay 5")
+        assertEquals(listOf(other, again), Conversation.mergeCards(listOf(first, other), listOf(again), emptySet()))
+    }
+
+    @Test
+    fun anEditedCardIsKept() {
+        val first = card("1", "Pay 5"); val again = card("3", "Pay 5")
+        assertEquals(listOf(first, again), Conversation.mergeCards(listOf(first), listOf(again), setOf("1")))
+    }
 }

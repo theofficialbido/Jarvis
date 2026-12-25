@@ -60,6 +60,27 @@ class DispatcherTest {
     }
 
     @Test
+    fun aSecondApprovalOfTheSameCardDoesNothing() = runTest {
+        val tool = FakeTool(risk = Risk.CONFIRM)
+        val dispatcher = Dispatcher(listOf(tool))
+        val action = pending(dispatcher.dispatch("fake", """{"text":"hi"}"""))
+        dispatcher.execute(action)
+        assertTrue(dispatcher.execute(action).isError)
+        assertEquals(1, tool.runs)
+    }
+
+    @Test
+    fun badArgumentsNeverReachTheTool() = runTest {
+        for (risk in Risk.values()) {
+            val tool = FakeTool(risk = risk)
+            val d = ran(Dispatcher(listOf(tool)).dispatch("fake", """{"text":"hi","_key":"x"}"""))
+            assertTrue(d.isError)
+            assertTrue(d.result.contains("_key"))
+            assertEquals(0, tool.runs)
+        }
+    }
+
+    @Test
     fun executeWithEditedReplacesEditableField() = runTest {
         val tool = FakeTool(risk = Risk.CONFIRM, editableField = "text")
         val dispatcher = Dispatcher(listOf(tool))
