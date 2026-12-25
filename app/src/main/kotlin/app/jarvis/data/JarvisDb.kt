@@ -127,7 +127,7 @@ interface UsageDao {
     fun monthCostFlow(monthPrefix: String): Flow<Long>
 }
 
-@Database(entities = [InboxItem::class, Reminder::class, UsageDay::class], version = 1, exportSchema = false)
+@Database(entities = [InboxItem::class, Reminder::class, UsageDay::class], version = 1, exportSchema = true)
 abstract class JarvisDb : RoomDatabase() {
     abstract fun inbox(): InboxDao
     abstract fun reminders(): ReminderDao
