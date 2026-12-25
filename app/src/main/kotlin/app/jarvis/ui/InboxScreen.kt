@@ -34,6 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
@@ -124,7 +126,7 @@ private fun InboxCard(item: InboxItem, onAsk: (String) -> Unit, onDone: () -> Un
             }
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                 TextButton(onDone) { Text("Done") }
-                TextButton(onSnooze) { Text("1 h") }
+                TextButton(onSnooze) { Text("1 h", Modifier.semantics { contentDescription = "Snooze for one hour" }) }
                 TextButton(onDismiss) { Text("Dismiss") }
             }
         }
