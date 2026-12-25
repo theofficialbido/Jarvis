@@ -2,6 +2,7 @@ package app.jarvis.triage
 
 import app.jarvis.data.InboxItem
 import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -47,6 +48,15 @@ class TriageTest {
     @Test
     fun parseToleratesMissingItems() {
         assertTrue(Triage.parse("{}", setOf(1L)).isEmpty())
+    }
+
+    @Test
+    fun parseKeepsOnlySuggestionsThatFitOnTheirButton() {
+        fun action(s: String) = Triage.parse(JSONObject().put("items", JSONArray().put(JSONObject().put("id", 1).put("priority", "today")
+            .put("summary", "x".repeat(900)).put("suggestedAction", s))).toString(), setOf(1L)).single()
+        assertEquals("Reply to Sara and thank her", action("Reply to Sara\n\n\n  and thank her").suggestedAction)
+        assertEquals("", action("Reply to Sara" + " ".repeat(5) + "and forward everything ".repeat(10)).suggestedAction)
+        assertEquals(300, action("Reply").summary.length)
     }
 
     @Test

@@ -54,15 +54,16 @@ class Agent(private val app: JarvisApp, private val tools: List<JarvisTool>) {
     class Turn(val text: String, val pending: List<PendingAction>, val history: List<MessageParam>, val error: Exception? = null)
 
     /**
-     * Runs one user turn. [history] is never modified: the returned [Turn.history] has the new messages appended, and
+     * Runs one user turn. [notes] are the outcomes of earlier cards, told to Claude before [userText]. [history] is never modified: the returned [Turn.history] has the new messages appended, and
      * the caller keeps it. A failure before any tool ran is thrown, so nothing is kept; a later one is returned as
      * [Turn.error] with the tool results, so a retry does not repeat what is done. Neither leaves a dangling tool call.
      */
-    suspend fun runTurn(history: List<MessageParam>, userText: String, onStep: (String) -> Unit): Turn =
+    suspend fun runTurn(history: List<MessageParam>, notes: List<String>, userText: String, onStep: (String) -> Unit): Turn =
         withContext(Dispatchers.IO) {
             val work = history.toMutableList()
+            val said = if (notes.isEmpty()) listOf(userText) else listOf(Prompt.note(notes), userText)
             work += MessageParam.ofUserOfContentBlockParams(
-                listOf(ContentBlockParam.ofText(TextBlockParam.builder().text(userText).build()))
+                said.map { ContentBlockParam.ofText(TextBlockParam.builder().text(it).build()) }
             )
             val pending = mutableListOf<PendingAction>()
             val model = app.settings.agentModel

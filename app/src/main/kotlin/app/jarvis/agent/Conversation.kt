@@ -87,10 +87,8 @@ class Conversation(private val app: JarvisApp) {
             say(text, fromUser = true)
             _status.value = "Thinking"
             val sent = notes.toList()
-            val userText = if (sent.isEmpty()) text else
-                sent.joinToString("\n", prefix = "(Since your last message: ", postfix = ")\n\n") + text
             try {
-                val turn = agent.runTurn(history, userText) { _status.value = it }
+                val turn = agent.runTurn(history, sent, text) { _status.value = it }
                 val kept = turn.history !== history // a refused message is dropped, with the notes it carried
                 history = turn.history
                 if (kept) notes.subList(0, sent.size).clear() // a card confirmed meanwhile is told next time

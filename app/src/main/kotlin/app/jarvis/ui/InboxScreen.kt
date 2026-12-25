@@ -120,7 +120,7 @@ private fun InboxCard(item: InboxItem, onAsk: (String) -> Unit, onDone: () -> Un
             Text(item.summary.ifBlank { item.text }, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             if (item.suggestedAction.isNotBlank()) {
                 AssistChip(onClick = { onAsk("${item.suggestedAction} (this is about inbox item ${item.id})") },
-                    label = { Text(item.suggestedAction, maxLines = 2) }, modifier = Modifier.padding(top = 6.dp))
+                    label = { Text(item.suggestedAction) }, modifier = Modifier.padding(top = 6.dp))
             }
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                 TextButton(onDone) { Text("Done") }

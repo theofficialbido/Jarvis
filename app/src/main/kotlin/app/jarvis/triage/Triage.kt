@@ -62,6 +62,12 @@ Use the context (their calendar today, open todos, what they told the assistant)
         return "Context:\n${context.ifBlank { "(none)" }}\n\nNotifications:\n$arr"
     }
 
+    private const val MAX_SUMMARY = 300
+    /** A suggestion is sent as the user's own words when they tap it, so it has to fit on its button in full. */
+    private const val MAX_ACTION = 120
+
+    private fun oneLine(s: String) = s.replace(Regex("\\s+"), " ").trim()
+
     /** Parses the model's JSON. Unknown ids and bad priorities are dropped; the caller handles items left out. */
     fun parse(json: String, validIds: Set<Long>): List<Result> {
         val items = JSONObject(json).optJSONArray("items") ?: return emptyList()
@@ -71,7 +77,8 @@ Use the context (their calendar today, open todos, what they told the assistant)
             val id = o.optLong("id", -1)
             val priority = o.optString("priority")
             if (id !in validIds || priority !in PRIORITIES || !seen.add(id)) return@mapNotNull null
-            Result(id, priority, o.optBoolean("needsAction", false), o.optString("summary").trim(), o.optString("suggestedAction").trim())
+            Result(id, priority, o.optBoolean("needsAction", false), oneLine(o.optString("summary")).take(MAX_SUMMARY),
+                oneLine(o.optString("suggestedAction")).takeIf { it.length <= MAX_ACTION }.orEmpty())
         }
     }
 }
