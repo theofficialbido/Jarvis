@@ -167,7 +167,8 @@ class Conversation(private val app: JarvisApp) {
             is RateLimitException -> "Claude is rate limiting me. Try again in a moment."
             is AnthropicIoException -> "I can't reach Claude. Check your internet connection."
             is AnthropicServiceException -> "Claude returned an error (${e.statusCode()}). Try again shortly."
-            else -> "Something went wrong: ${e.message ?: e.javaClass.simpleName}"
+            // the message of an unexpected error can hold request data, and this is shown and read aloud
+            else -> "Something went wrong (${e.javaClass.simpleName}). Try again."
         }
     }
 }

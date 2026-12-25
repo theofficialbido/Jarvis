@@ -104,6 +104,9 @@ class Settings(ctx: Context) {
 
     companion object {
         private const val ALIAS = "jarvis_api_key"
+
+        /** Whether [key] can be sent as a header. Hidden characters from copying would make every request fail. */
+        fun usableKey(key: String): Boolean = key.trim().let { k -> k.isNotEmpty() && k.all { it in '!'..'~' } }
         const val MODEL_SONNET = "claude-sonnet-5-5"
         const val MODEL_OPUS = "claude-opus-5-5"
         const val MODEL_HAIKU = "claude-haiku-5-5"

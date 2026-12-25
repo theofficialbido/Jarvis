@@ -26,6 +26,8 @@ object Claude {
     fun client(app: JarvisApp): AnthropicClient {
         val key = app.settings.apiKey
         if (key.isBlank()) throw ToolError("Add your Claude API key in Jarvis → Settings first.")
+        // checked here because the HTTP library puts a header it can't send, key and all, into its error
+        if (!Settings.usableKey(key)) throw ToolError("The saved Claude API key has a character that doesn't belong in it. Paste it again in Jarvis → Settings.")
         synchronized(this) {
             if (client == null || key != clientKey) {
                 client = AnthropicOkHttpClient.builder().apiKey(key).build()

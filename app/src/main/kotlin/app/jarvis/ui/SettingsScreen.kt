@@ -82,14 +82,17 @@ fun SettingsScreen(app: JarvisApp, modifier: Modifier, requestPermissions: () ->
         Section("Claude API key")
         var keySet by remember { mutableStateOf(s.apiKey.isNotBlank()) }
         var key by remember { mutableStateOf("") }
+        val badKey = key.isNotBlank() && !JarvisSettings.usableKey(key)
         Text(if (keySet) "Saved (…${s.apiKey.takeLast(4)}). Paste a new one to replace it." else "Bring your own key from console.anthropic.com. It is stored encrypted on this phone and only ever sent to Anthropic.",
             style = MaterialTheme.typography.bodyMedium)
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(key, { key = it }, Modifier.weight(1f).padding(end = 8.dp), singleLine = true,
                 placeholder = { Text("sk-ant-…") }, visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password))
-            Button({ s.apiKey = key; key = ""; keySet = s.apiKey.isNotBlank() }, enabled = key.isNotBlank()) { Text("Save") }
+            Button({ s.apiKey = key; key = ""; keySet = s.apiKey.isNotBlank() }, enabled = key.isNotBlank() && !badKey) { Text("Save") }
         }
+        if (badKey) Text("That has a space or another character that doesn't belong in a key. Copy it again.",
+            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         var removing by remember { mutableStateOf(false) }
         if (keySet) TextButton({ removing = true }) { Text("Remove key") }
         if (removing) AlertDialog(
