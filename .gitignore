@@ -11,3 +11,8 @@ local.properties
 *.aab
 signing.env
 *.log
+.env
+.env.*
+*.p12
+*.pfx
+keystore.properties
