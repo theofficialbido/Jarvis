@@ -30,10 +30,8 @@ class WhatsAppReply(private val app: JarvisApp) : JarvisTool(
     override val editableField = "message"
 
     override suspend fun precheck(input: JSONObject): String? {
-        input.put("_app", "WhatsApp")
         val entry = if (input.has("inbox_id")) {
             val item = app.db.inbox().byId(input.getLong("inbox_id")) ?: return "No inbox item ${input.getLong("inbox_id")}."
-            input.put("_app", item.appLabel)
             item.conversationKey?.let { ReplyCache.get(it) }
                 ?: return "That notification can't be replied to any more." + (if (item.pkg in WHATSAPP) " Use whatsapp_send_new instead." else "")
         } else {
@@ -42,12 +40,18 @@ class WhatsAppReply(private val app: JarvisApp) : JarvisTool(
             when {
                 matches.isEmpty() -> return "No recent WhatsApp notification from \"$chat\", so I can't reply in that chat. Use whatsapp_send_new instead."
                 matches.map { it.chat }.distinct().size > 1 -> return "Several chats match \"$chat\": ${matches.map { it.chat }.distinct().joinToString()}. Ask the user which one."
+                matches.size > 1 -> return "${matches.size} different chats are called \"${matches.first().chat}\". Find the right message with inbox_query, or ask the user, and reply with its inbox_id."
                 else -> matches.first()
             }
         }
-        input.put("_key", ReplyCache.key(entry.pkg, entry.chat))
-        input.put("_chat", entry.chat)
+        input.put("_key", entry.key).put("_chat", entry.chat).put("_app", appLabel(entry.pkg))
         return null
+    }
+
+    private fun appLabel(pkg: String): String = when (pkg) {
+        "com.whatsapp" -> "WhatsApp"
+        "com.whatsapp.w4b" -> "WhatsApp Business"
+        else -> runCatching { app.packageManager.run { getApplicationLabel(getApplicationInfo(pkg, 0)).toString() } }.getOrDefault(pkg)
     }
 
     override fun describe(input: JSONObject) = "Reply to ${input.optString("_chat")} on ${input.optString("_app")}: \"${input.getString("message")}\""

@@ -38,8 +38,8 @@ class JarvisListener : NotificationListenerService() {
         val content = Extracted.from(n) ?: return
         val reply = ReplyCache.replyAction(n)
         val convKey = reply?.let {
-            ReplyCache.put(sbn.packageName, content.chat, it)
-            ReplyCache.key(sbn.packageName, content.chat)
+            ReplyCache.put(sbn.key, sbn.packageName, content.chat, it)
+            sbn.key
         }
         val label = runCatching {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString()

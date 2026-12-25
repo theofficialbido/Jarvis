@@ -23,7 +23,7 @@ data class InboxItem(
     val title: String,
     val text: String,
     val postedAt: Long,
-    /** "pkg|title": how a cached reply action (WhatsApp etc.) is found again. Null when there was no reply action. */
+    /** The chat's notification key: how a cached reply action (WhatsApp etc.) is found again. Null when there was no reply action. */
     val conversationKey: String? = null,
     val priority: String? = null, // urgent | today | later | noise
     val needsAction: Boolean = false,
