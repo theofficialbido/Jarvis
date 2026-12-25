@@ -9,7 +9,7 @@ plugins {
 // To use the ToDo and BudgetSync integrations, Jarvis must be signed with the same key as those apps,
 // because their assistant API is guarded by a signature permission.
 val appVersionCode = ((System.currentTimeMillis() - 1_767_225_600_000L) / 60_000L).toInt()
-val appVersionName = "0.2"
+val appVersionName = "0.3"
 // GitHub repository the in-app updater checks for releases. Forks can override it with -PupdateRepo=owner/repo.
 val updateRepo = (project.findProperty("updateRepo") as String?)?.takeIf { it.isNotBlank() } ?: "theofficialbido/Jarvis"
 
