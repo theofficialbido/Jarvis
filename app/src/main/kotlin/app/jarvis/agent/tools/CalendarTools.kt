@@ -19,6 +19,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeParseException
+import java.time.temporal.ChronoUnit
 import java.util.TimeZone
 
 /** The phone's own calendar (CalendarContract), which covers every account synced to the device. */
@@ -94,9 +95,51 @@ object PhoneCalendar {
 }
 
 internal fun parseDateTime(s: String, field: String): LocalDateTime = try {
-    LocalDateTime.parse(s.trim().take(16))
+    LocalDateTime.parse(s.trim()).truncatedTo(ChronoUnit.MINUTES).also { if (it.year !in YEARS) throw ToolError("$field is too far away.") }
 } catch (e: DateTimeParseException) {
-    throw ToolError("$field must look like 2026-11-03T15:30.")
+    throw ToolError("$field must be the local time like 2026-11-03T15:30, without a time zone.")
+}
+
+internal class EventTimes(val start: Long, val end: Long, val allDay: Boolean)
+
+private const val DAY_MS = 24 * 3_600_000L
+
+internal fun utcMidnight(day: LocalDate): Long = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+/** When a new event starts and ends. An all-day one is stored from UTC midnight to the UTC midnight after its last day. */
+internal fun eventTimes(input: JSONObject, zone: ZoneId): EventTimes {
+    val from = input.getString("start")
+    val to = input.optString("end").takeIf { it.isNotBlank() }
+    if (input.optBoolean("all_day", false) || from.trim().length <= 10) {
+        val first = parseDate(from, "start")
+        val last = to?.let { parseDate(it, "end") } ?: first
+        if (last.isBefore(first)) throw ToolError("The end must not be before the start.")
+        if (last.isAfter(first.plusDays(366))) throw ToolError("An event can last at most a year.")
+        return EventTimes(utcMidnight(first), utcMidnight(last) + DAY_MS, true)
+    }
+    val start = parseDateTime(from, "start")
+    val minutes = input.optLong("duration_minutes", 60)
+    if (minutes !in 1..366 * 24 * 60L) throw ToolError("duration_minutes must be between 1 and ${366 * 24 * 60}.")
+    val end = to?.let { parseDateTime(it, "end") } ?: start.plusMinutes(minutes)
+    if (!end.isAfter(start)) throw ToolError("The end must be after the start.")
+    if (end.isAfter(start.plusDays(366))) throw ToolError("An event can last at most a year.")
+    return EventTimes(start.atZone(zone).toInstant().toEpochMilli(), end.atZone(zone).toInstant().toEpochMilli(), false)
+}
+
+/** The new start and end of an event that was at [oldStart]..[oldEnd]. All-day events only take dates; [to] is their last day. */
+internal fun movedTimes(from: String?, to: String?, oldStart: Long, oldEnd: Long, allDay: Boolean, zone: ZoneId): EventTimes {
+    fun parse(s: String, field: String): Long {
+        if (!allDay) return parseDateTime(s, field).atZone(zone).toInstant().toEpochMilli()
+        val time = s.trim().substringAfter('T', "")
+        if (time.isNotEmpty() && !time.startsWith("00:00"))
+            throw ToolError("That's an all-day event, so it only takes a date. To give it a time, delete it and create a new one.")
+        return utcMidnight(parseDate(s, field))
+    }
+    val length = if (oldEnd > oldStart) oldEnd - oldStart else if (allDay) DAY_MS else 3_600_000L
+    val start = from?.let { parse(it, "start") } ?: oldStart
+    val end = to?.let { parse(it, "end") + if (allDay) DAY_MS else 0L } ?: (start + length)
+    if (end <= start) throw ToolError("The end must be after the start.")
+    return EventTimes(start, end, allDay)
 }
 
 class CalendarList(private val ctx: Context) : JarvisTool(
@@ -127,7 +170,7 @@ class CalendarCreate(private val ctx: Context) : JarvisTool(
     """{"type":"object","properties":{
         "title":{"type":"string"},
         "start":{"type":"string","description":"Local start, yyyy-MM-ddTHH:mm. For all-day events just yyyy-MM-dd."},
-        "end":{"type":"string","description":"Local end, yyyy-MM-ddTHH:mm. Optional."},
+        "end":{"type":"string","description":"Local end, yyyy-MM-ddTHH:mm. For all-day events the last day, yyyy-MM-dd. Optional."},
         "duration_minutes":{"type":"integer","description":"Used when end is missing. Default 60."},
         "all_day":{"type":"boolean"},
         "location":{"type":"string"},
@@ -139,33 +182,22 @@ class CalendarCreate(private val ctx: Context) : JarvisTool(
     override suspend fun run(input: JSONObject): String = withContext(Dispatchers.IO) {
         PhoneCalendar.requirePermission(ctx, write = true)
         val cal = PhoneCalendar.defaultCalendarId(ctx)
-        val allDay = input.optBoolean("all_day", false) || input.getString("start").trim().length <= 10
+        val times = eventTimes(input, ZoneId.systemDefault())
+        val mins = input.optInt("reminder_minutes", if (times.allDay) -1 else 30)
+        if (mins > 40_320) throw ToolError("reminder_minutes can be at most 40320 (four weeks).")
         val values = ContentValues().apply {
             put(CalendarContract.Events.CALENDAR_ID, cal)
             put(CalendarContract.Events.TITLE, input.getString("title"))
             input.optString("location").takeIf { it.isNotBlank() }?.let { put(CalendarContract.Events.EVENT_LOCATION, it) }
             input.optString("notes").takeIf { it.isNotBlank() }?.let { put(CalendarContract.Events.DESCRIPTION, it) }
-            if (allDay) {
-                val day = parseDate(input.getString("start"), "start")
-                put(CalendarContract.Events.ALL_DAY, 1)
-                put(CalendarContract.Events.EVENT_TIMEZONE, "UTC")
-                put(CalendarContract.Events.DTSTART, day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
-                put(CalendarContract.Events.DTEND, day.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
-            } else {
-                val zone = ZoneId.systemDefault()
-                val start = parseDateTime(input.getString("start"), "start")
-                val end = input.optString("end").takeIf { it.isNotBlank() }?.let { parseDateTime(it, "end") }
-                    ?: start.plusMinutes(input.optLong("duration_minutes", 60))
-                if (!end.isAfter(start)) throw ToolError("The end must be after the start.")
-                put(CalendarContract.Events.EVENT_TIMEZONE, TimeZone.getDefault().id)
-                put(CalendarContract.Events.DTSTART, start.atZone(zone).toInstant().toEpochMilli())
-                put(CalendarContract.Events.DTEND, end.atZone(zone).toInstant().toEpochMilli())
-            }
+            if (times.allDay) put(CalendarContract.Events.ALL_DAY, 1)
+            put(CalendarContract.Events.EVENT_TIMEZONE, if (times.allDay) "UTC" else TimeZone.getDefault().id)
+            put(CalendarContract.Events.DTSTART, times.start)
+            put(CalendarContract.Events.DTEND, times.end)
         }
         val uri = ctx.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
             ?: throw ToolError("The calendar didn't accept the event.")
         val id = ContentUris.parseId(uri)
-        val mins = input.optInt("reminder_minutes", if (allDay) -1 else 30)
         if (mins >= 0) {
             ctx.contentResolver.insert(CalendarContract.Reminders.CONTENT_URI, ContentValues().apply {
                 put(CalendarContract.Reminders.EVENT_ID, id)
@@ -183,8 +215,8 @@ class CalendarUpdate(private val ctx: Context) : JarvisTool(
     """{"type":"object","properties":{
         "event_id":{"type":"integer"},
         "title":{"type":"string"},
-        "start":{"type":"string","description":"yyyy-MM-ddTHH:mm"},
-        "end":{"type":"string","description":"yyyy-MM-ddTHH:mm"},
+        "start":{"type":"string","description":"yyyy-MM-ddTHH:mm, or yyyy-MM-dd for an all-day event"},
+        "end":{"type":"string","description":"yyyy-MM-ddTHH:mm, or the last day, yyyy-MM-dd, for an all-day event"},
         "location":{"type":"string"}},"required":["event_id"]}""",
 ) {
     override val label = "Updating your calendar"
@@ -195,26 +227,24 @@ class CalendarUpdate(private val ctx: Context) : JarvisTool(
         var oldStart = 0L
         var oldEnd = 0L
         var recurring = false
-        ctx.contentResolver.query(uri, arrayOf(CalendarContract.Events.DTSTART, CalendarContract.Events.DTEND, CalendarContract.Events.RRULE), null, null, null)?.use { c ->
+        var allDay = false
+        ctx.contentResolver.query(uri, arrayOf(CalendarContract.Events.DTSTART, CalendarContract.Events.DTEND, CalendarContract.Events.RRULE, CalendarContract.Events.ALL_DAY), null, null, null)?.use { c ->
             if (!c.moveToFirst()) throw ToolError("No event $id.")
-            oldStart = c.getLong(0); oldEnd = c.getLong(1); recurring = !c.getString(2).isNullOrBlank()
+            oldStart = c.getLong(0); oldEnd = c.getLong(1); recurring = !c.getString(2).isNullOrBlank(); allDay = c.getInt(3) == 1
         } ?: throw ToolError("No event $id.")
-        val zone = ZoneId.systemDefault()
         val values = ContentValues()
         input.optString("title").takeIf { it.isNotBlank() }?.let { values.put(CalendarContract.Events.TITLE, it) }
         input.optString("location").takeIf { it.isNotBlank() }?.let { values.put(CalendarContract.Events.EVENT_LOCATION, it) }
-        val newStart = input.optString("start").takeIf { it.isNotBlank() }?.let { parseDateTime(it, "start").atZone(zone).toInstant().toEpochMilli() }
-        val newEnd = input.optString("end").takeIf { it.isNotBlank() }?.let { parseDateTime(it, "end").atZone(zone).toInstant().toEpochMilli() }
+        val newStart = input.optString("start").takeIf { it.isNotBlank() }
+        val newEnd = input.optString("end").takeIf { it.isNotBlank() }
         if (newStart != null || newEnd != null) {
             if (recurring) throw ToolError("That's a recurring event; change its time in the calendar app so only the right occurrence moves.")
-            val s = newStart ?: oldStart
-            val e = newEnd ?: (if (oldEnd > 0) s + (oldEnd - oldStart) else s + 3_600_000)
-            if (e <= s) throw ToolError("The end must be after the start.")
-            values.put(CalendarContract.Events.DTSTART, s)
-            values.put(CalendarContract.Events.DTEND, e)
+            val moved = movedTimes(newStart, newEnd, oldStart, oldEnd, allDay, ZoneId.systemDefault())
+            values.put(CalendarContract.Events.DTSTART, moved.start)
+            values.put(CalendarContract.Events.DTEND, moved.end)
         }
         if (values.size() == 0) throw ToolError("Nothing to change.")
-        ctx.contentResolver.update(uri, values, null, null)
+        if (ctx.contentResolver.update(uri, values, null, null) == 0) throw ToolError("The calendar didn't accept the change.")
         "Updated."
     }
 }

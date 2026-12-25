@@ -79,7 +79,9 @@ class WhatsAppSendNew(private val app: JarvisApp) : JarvisTool(
         if (whatsappPackage(app) == null) return@withContext "WhatsApp isn't installed."
         val phone = input.optString("phone").takeIf { it.isNotBlank() }
         if (phone != null) {
-            input.put("_phone", digits(phone)); input.put("_name", phone)
+            val digits = phoneDigits(phone)
+                ?: return@withContext "phone must be a number in international format, like +447700900123."
+            input.put("_phone", digits); input.put("_name", "+$digits") // the card shows the number that is really opened
             return@withContext null
         }
         val name = input.optString("contact").takeIf { it.isNotBlank() } ?: return@withContext "Give either contact or phone."
@@ -93,7 +95,8 @@ class WhatsAppSendNew(private val app: JarvisApp) : JarvisTool(
                 "Several contacts match \"$name\": ${names.take(6).joinToString()}. Ask the user which one."
             else -> {
                 val best = found.firstOrNull { it.first.equals(name, ignoreCase = true) } ?: found.first()
-                input.put("_name", best.first); input.put("_phone", digits(best.second))
+                val digits = phoneDigits(best.second) ?: return@withContext "The number saved for ${best.first} can't be used with WhatsApp."
+                input.put("_name", best.first); input.put("_phone", digits)
                 if (!best.second.trim().startsWith("+") && !best.second.trim().startsWith("00"))
                     input.put("_note", "The saved number has no country code, so WhatsApp may not find it.")
                 null
@@ -128,8 +131,14 @@ class WhatsAppSendNew(private val app: JarvisApp) : JarvisTool(
             .sortedBy { if (it.third == ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE) 0 else 1 }
             .map { it.first to it.second }
     }
+}
 
-    private fun digits(s: String) = s.trim().removePrefix("00").filter { it.isDigit() }
+/** The digits of a phone number as WhatsApp's link wants them, or null when [s] is not one. */
+internal fun phoneDigits(s: String): String? {
+    // address books add spaces, brackets and invisible direction marks
+    val t = s.filterNot { it.isWhitespace() || it in "()-./" || it.category == CharCategory.FORMAT }.removePrefix("+")
+    if (t.isEmpty() || !t.all { it.isDigit() }) return null
+    return t.map { it.digitToInt() }.joinToString("").removePrefix("00").takeIf { it.length in 7..15 }
 }
 
 private fun whatsappPackage(ctx: Context): String? = WHATSAPP.firstOrNull {

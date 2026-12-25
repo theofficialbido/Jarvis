@@ -61,13 +61,18 @@ class Dispatcher(tools: List<JarvisTool>) {
 
     suspend fun dispatch(name: String, inputJson: String): Dispatch {
         val tool = byName[name] ?: return Dispatch.Ran("Unknown tool: $name", true)
-        val input = try {
+        val raw = try {
             JSONObject(inputJson)
         } catch (e: JSONException) {
             return Dispatch.Ran("The tool input was not valid JSON.", true)
         }
-        val missing = tool.requiredFields.filter { !input.has(it) || input.isNull(it) || input.optString(it).isBlank() }
+        val missing = tool.requiredFields.filter { !raw.has(it) || raw.isNull(it) || raw.optString(it).isBlank() }
         if (missing.isNotEmpty()) return Dispatch.Ran("Missing required field(s): ${missing.joinToString()}", true)
+        val input = try {
+            ToolArgs.check(tool.schemaJson, raw)
+        } catch (e: ToolError) {
+            return Dispatch.Ran(e.message ?: "The tool input was not valid.", true)
+        }
 
         if (tool.risk == Risk.CONFIRM) {
             val problem = safely { tool.precheck(input) }
