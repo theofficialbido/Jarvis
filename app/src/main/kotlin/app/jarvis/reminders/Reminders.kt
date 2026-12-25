@@ -52,16 +52,11 @@ class ReminderReceiver : BroadcastReceiver() {
                 val dao = app.db.reminders()
                 val r = dao.byId(id) ?: return@launch
                 when (intent.action) {
-                    ACTION_FIRE -> {
-                        if (r.done) return@launch
-                        dao.markDone(id)
-                        Notifs.postReminder(app, r)
-                    }
+                    ACTION_FIRE -> if (dao.claim(id) == 1) Notifs.postReminder(app, r)
                     ACTION_SNOOZE -> {
                         app.getSystemService(NotificationManager::class.java).cancel(Notifs.reminderNotifId(id))
-                        val again = r.copy(at = System.currentTimeMillis() + 10 * 60_000, done = false)
-                        dao.update(again)
-                        ReminderScheduler.schedule(app, again)
+                        val at = System.currentTimeMillis() + 10 * 60_000
+                        if (dao.snooze(id, at) == 1) ReminderScheduler.schedule(app, r.copy(at = at, done = false))
                     }
                 }
             } finally {

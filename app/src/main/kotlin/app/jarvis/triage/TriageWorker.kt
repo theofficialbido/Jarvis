@@ -103,12 +103,9 @@ class TriageWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
                 priority = r.priority, needsAction = r.needsAction, summary = r.summary, suggestedAction = r.suggestedAction,
             )
             dao.setRanking(item.id, updated.priority ?: "later", updated.needsAction, updated.summary, updated.suggestedAction)
-            if (updated.priority != "urgent" || item.alerted) continue
+            if (updated.priority != "urgent") continue
             // it may have been handled or snoozed while Claude was ranking
-            val now = dao.byId(item.id) ?: continue
-            if (now.status != InboxItem.STATUS_OPEN || now.snoozeUntil > System.currentTimeMillis()) continue
-            dao.setAlerted(item.id)
-            Notifs.postUrgent(app, updated)
+            if (dao.claimAlert(item.id, System.currentTimeMillis()) == 1) Notifs.postUrgent(app, updated)
         }
         return results.isNotEmpty()
     }

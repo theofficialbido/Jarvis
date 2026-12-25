@@ -95,7 +95,10 @@ interface InboxDao {
             "suggestedAction = :suggestedAction WHERE id = :id"
     )
     suspend fun setRanking(id: Long, priority: String, needsAction: Boolean, summary: String, suggestedAction: String)
-    @Query("UPDATE inbox SET alerted = 1 WHERE id = :id") suspend fun setAlerted(id: Long)
+
+    /** Returns 1 for the one caller that may raise the alert, and 0 when it was raised, handled or snoozed meanwhile. */
+    @Query("UPDATE inbox SET alerted = 1 WHERE id = :id AND alerted = 0 AND status = 'open' AND snoozeUntil <= :now")
+    suspend fun claimAlert(id: Long, now: Long): Int
 
     /** After replying in a chat, its open notifications are handled. */
     @Query("UPDATE inbox SET status = 'done' WHERE conversationKey = :key AND status = 'open'")
@@ -105,10 +108,13 @@ interface InboxDao {
 @Dao
 interface ReminderDao {
     @Insert suspend fun insert(r: Reminder): Long
-    @Update suspend fun update(r: Reminder)
+
     @Query("SELECT * FROM reminders WHERE id = :id") suspend fun byId(id: Long): Reminder?
     @Query("SELECT * FROM reminders WHERE done = 0 ORDER BY at") suspend fun upcoming(): List<Reminder>
-    @Query("UPDATE reminders SET done = 1 WHERE id = :id") suspend fun markDone(id: Long)
+
+    /** Returns 1 for the one caller that may show the reminder: an alarm can be delivered twice. */
+    @Query("UPDATE reminders SET done = 1 WHERE id = :id AND done = 0") suspend fun claim(id: Long): Int
+    @Query("UPDATE reminders SET at = :at, done = 0 WHERE id = :id") suspend fun snooze(id: Long, at: Long): Int
     @Query("DELETE FROM reminders WHERE id = :id") suspend fun delete(id: Long): Int
 }
 
